@@ -1,0 +1,18 @@
+{
+  "permissionMode": "ask",
+  "permissions": {
+    "allow": ["Read", "Glob", "Grep", "Bash(git status:*)", "Bash(git diff:*)", "Bash(pytest:*)"],
+    "ask": ["Edit(src/**)", "Bash(git commit:*)"],
+    "deny": ["Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(rm -rf:*)", "Read(.env)", "Read(**/*.pem)"]
+  },
+  "models": {
+    "orchestrator": "anthropic:claude-sonnet-4-5",
+    "strong": "anthropic:claude-sonnet-4-5",
+    "fast": "openai:gpt-4o-mini",
+    "fallback": ["openai:gpt-4o"]
+  },
+  "context": { "compactThreshold": 0.8 },
+  "subagents": { "maxParallel": 3 },
+  "sandbox": { "egressAllowlist": ["api.anthropic.com", "api.openai.com", "pypi.org", "files.pythonhosted.org", "registry.npmjs.org"] },
+  "hooks": {}
+}

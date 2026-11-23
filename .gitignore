@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.coverage
+htmlcov/
+.mutmut-cache
+.env
+.env.*
+.forge/sessions/
+.forge/checkpoints/
+.forge/outputs/
+.forge/worktrees/
+.forge/settings.local.json
