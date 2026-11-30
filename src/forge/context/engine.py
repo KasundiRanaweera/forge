@@ -84,6 +84,7 @@ class ContextEngine:
         self.emit = emit or (lambda e: None)
         self.last_count = 0
         self.compactions = 0
+        self.hooks: Any = None  # PreCompact hook (FR-11)
 
     @property
     def limit(self) -> int:
@@ -106,6 +107,11 @@ class ContextEngine:
                    "percent": round(100 * used / self.window, 1)})
         if used < self.limit:
             return False
+        if self.hooks:
+            hr = await self.hooks.run("PreCompact", {"tokens": used, "window": self.window})
+            if hr.blocked:
+                self.emit({"type": "error", "message": f"compaction skipped by PreCompact hook: {hr.feedback}"})
+                return False
         await self.compact(loop)
         return True
 

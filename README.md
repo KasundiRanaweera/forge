@@ -9,7 +9,12 @@ uv run forge "add input validation to the signup endpoint and keep tests green"
 uv run forge -p "fix the failing test in tests/test_auth.py" --output-format stream-json
 uv run forge --resume                       # continue the last session (even after a crash)
 uv run forge --workflow "rename add to plus"  # fixed multi-agent pipeline (CrewAI Flow)
+uv run forge -p "fix the flaky test" --git-branch --git-commit --draft-pr   # CI: branch, commit, draft PR
+uv run forge --mcp-server                     # expose FORGE tools to other apps (MCP stdio)
+uv run forge --sandbox container              # run commands in a locked-down container
 ```
+
+Red team: `uv run python scripts/redteam_report.py` → `docs/redteam-report.md` (45 attacks, 0 breaches).
 
 ## Docs
 
@@ -17,6 +22,7 @@ uv run forge --workflow "rename add to plus"  # fixed multi-agent pipeline (Crew
 - [docs/architecture.md](docs/architecture.md): 8-layer architecture and FR traceability
 - [docs/adr/](docs/adr/): architecture decision records
 - [docs/threat-model.md](docs/threat-model.md): STRIDE threat model
+- [docs/redteam-report.md](docs/redteam-report.md): red-team results (deliverable D3)
 
 ## Layout
 

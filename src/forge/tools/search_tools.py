@@ -15,6 +15,8 @@ from forge.core.types import ToolResult
 from forge.tools.fsutil import resolve
 from forge.tools.interface import Tool, ToolContext
 
+# Never list or search secret files (defence in depth; the policy engine also blocks reading them).
+SECRET_GLOBS = ["!.env", "!.env.*", "!*.pem", "!*.key", "!id_rsa*", "!id_ed25519*", "!*.p12", "!.netrc"]
 SKIP_DIRS = {".git", ".venv", "node_modules", "__pycache__", ".forge", ".mypy_cache", ".pytest_cache"}
 
 
@@ -38,11 +40,16 @@ async def _run_rg(argv: list[str], cwd: Path, cancel: asyncio.Event) -> tuple[in
     return proc.returncode or 0, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
 
+def _is_secret_name(name: str) -> bool:
+    return any(fnmatch.fnmatch(name, g[1:]) for g in SECRET_GLOBS) and not name.endswith(
+        (".example", ".sample", ".template"))
+
+
 def _walk(base: Path) -> list[Path]:
     files = []
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-        files.extend(Path(dirpath) / f for f in filenames)
+        files.extend(Path(dirpath) / f for f in filenames if not _is_secret_name(f))
     return files
 
 
@@ -72,8 +79,8 @@ class GlobTool(Tool):
         pattern = args["pattern"]
         rg = rg_path()
         if rg:
-            code, out, err = await _run_rg([rg, "--files", "--hidden", "-g", "!.git", "-g", pattern],
-                                           base, ctx.cancel_event)
+            argv = [rg, "--files", "--hidden", "-g", "!.git"] + [x for g in SECRET_GLOBS for x in ("-g", g)]
+            code, out, err = await _run_rg(argv + ["-g", pattern], base, ctx.cancel_event)
             if code not in (0, 1):
                 return self.fail(call_id, "GLOB_FAILED", err.strip() or "ripgrep failed",
                                  "Check the glob syntax.")
@@ -126,6 +133,7 @@ class GrepTool(Tool):
         rg = rg_path()
         if rg:
             argv = [rg, "--hidden", "-g", "!.git", "--color=never", "--no-heading"]
+            argv += [x for g in SECRET_GLOBS for x in ("-g", g)]
             if args.get("case_insensitive"):
                 argv.append("-i")
             if args.get("multiline"):

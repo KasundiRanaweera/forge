@@ -1,0 +1,22 @@
+# Review every pull request to this repository with FORGE itself (dog-fooding FR-14).
+# Needs the repository secret ANTHROPIC_API_KEY (Settings -> Secrets -> Actions).
+name: FORGE PR review
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository  # no secrets for forks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}

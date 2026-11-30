@@ -16,6 +16,12 @@ The next `run()` call continues from the same, consistent history.
 
 Every message added to history is also written to the session log (FR-10), and before each
 model call the context engine may compact old turns (FR-08).
+
+When the model says it is finished (a turn with no tool calls):
+  1. if files changed during this run, FORGE runs the project's checks (FR-13); on failure
+     the output goes back to the model and the loop continues (at most N rounds);
+  2. the `Stop` hook runs (FR-11); exit code 2 also sends the model back to work.
+The final report quotes the check output as evidence.
 """
 from __future__ import annotations
 
@@ -46,9 +52,16 @@ class AgentLoop:
         self.max_output_tokens = max_output_tokens
         self.context = context    # context.engine.ContextEngine (optional in unit tests)
         self.policy: Any = None   # set by app.build_loop (used by the CLI and subagents)
+        self.hooks: Any = None    # policy.hooks.HookRunner (FR-11)
+        self.verifier: Any = None  # orchestrator.verify.Verifier (FR-13), main agent only
+        self.last_verification: Any = None
+        self.max_stop_hook_rounds = 3
+        self._changed = False     # did any file change during the current run?
+        self.session.change_listeners.append(self._mark_changed)
         self.extra_cost: Callable[[], float] = lambda: 0.0  # subagent spend, counted in the cap
         self.history: list[Message] = []
         self.usage = Usage()
+        self.cost_by_model: dict[str, float] = {}  # for /cost
         self.turns = 0            # total over the session
         self._run_start_turn = 0  # max_turns applies per run (per user message)
         self._last_turn_cost = 0.0
@@ -63,6 +76,9 @@ class AgentLoop:
 
     def system_prompt(self) -> str:
         return self._system() if callable(self._system) else self._system
+
+    def _mark_changed(self, paths: list[Any]) -> None:
+        self._changed = True
 
     def _add(self, m: Message) -> None:
         """Append to history AND to the durable session log, in that order of truth."""
@@ -80,6 +96,15 @@ class AgentLoop:
             self.cancel_event.clear()
         self.session.stop_requested = ""
         self._run_start_turn = self.turns
+        self._changed = False
+        verify_rounds = stop_rounds = 0
+        if self.hooks:
+            hr = await self.hooks.run("UserPromptSubmit", {"prompt": user_message})
+            if hr.blocked:
+                self.emit({"type": "error", "message": f"prompt blocked by hook: {hr.feedback}"})
+                return self._result(False, "prompt_blocked", hr.feedback, "")
+            if hr.feedback:
+                user_message += f"\n\n[context added by UserPromptSubmit hook]\n{hr.feedback}"
         if self.session.recorder:
             self.session.recorder.new_turn(len(self.history))
         self._add(Message("user", user_message))
@@ -92,13 +117,13 @@ class AgentLoop:
             try:
                 if self.context:
                     await self.context.maybe_compact(self)
-                text, calls, usage = await self._stream_turn()
+                text, calls, usage, answered_by = await self._stream_turn()
             except asyncio.CancelledError:
                 return self._result(False, "interrupted", "Interrupted by user.", final_text)
             except ProviderError as e:
                 self.emit({"type": "error", "message": str(e)})
                 return self._result(False, "provider_error", f"Model provider error: {e}", final_text)
-            self._account(usage)
+            self._account(usage, answered_by)
             if self.cancel_event.is_set():
                 # Esc during streaming: keep only the text the user already saw.
                 if text:
@@ -108,7 +133,31 @@ class AgentLoop:
             self._add(Message("assistant", text, tool_calls=calls))
             final_text = text or final_text
             if not calls:
-                return self._result(True, "done", text, final_text)
+                # ---- self-verification (FR-13) ----
+                report = None
+                if self.verifier and self._changed and self.verifier.commands:
+                    report = await self.verifier.run(self.runtime)
+                    self.last_verification = report
+                    self.emit({"type": "verification", "passed": report.passed,
+                               "markdown": report.markdown()})
+                    if not report.passed and report.ran_anything:
+                        if verify_rounds < self.verifier.max_rounds and not self.cancel_event.is_set():
+                            verify_rounds += 1
+                            self._add(Message("user", self.verifier.feedback(report)))
+                            continue
+                        return self._result(False, "verification_failed",
+                                            f"{text}\n\n## Verification (still failing)\n{report.markdown()}",
+                                            final_text, report.evidence())
+                # ---- Stop hook (FR-11) ----
+                if self.hooks and stop_rounds < self.max_stop_hook_rounds:
+                    hr = await self.hooks.run("Stop", {"last_message": text})
+                    if hr.blocked:
+                        stop_rounds += 1
+                        self._add(Message("user", f"[Stop hook] You are not done yet: {hr.feedback}"))
+                        continue
+                summary = text + (f"\n\n## Verification\n{report.markdown()}" if report else "")
+                return self._result(True, "done", summary, final_text,
+                                    report.evidence() if report else [])
 
             results = await self.runtime.dispatch(calls)
             for r in results:
@@ -119,14 +168,15 @@ class AgentLoop:
                 return self._result(False, self.session.stop_requested,
                                     "Stopped: " + self.session.stop_requested.replace("_", " "), final_text)
 
-    async def _stream_turn(self) -> tuple[str, list[ToolCall], Usage]:
+    async def _stream_turn(self) -> tuple[str, list[ToolCall], Usage, str]:
         """Stream one assistant turn; raise CancelledError if Esc arrives first."""
         text_parts: list[str] = []
         calls: list[ToolCall] = []
         usage = Usage()
+        answered_by = self.model
 
         async def consume() -> None:
-            nonlocal usage
+            nonlocal usage, answered_by
             async for ev in self.provider.stream(self.model, self.system_prompt(), self.history,
                                                  self.runtime.registry.schemas(), self.max_output_tokens):
                 if ev.kind == "text" and ev.text:
@@ -136,6 +186,7 @@ class AgentLoop:
                     calls.append(ev.tool_call)
                 elif ev.kind == "done":
                     usage = ev.usage
+                    answered_by = ev.model or self.model
 
         task = asyncio.ensure_future(consume())
         stop = asyncio.ensure_future(self.cancel_event.wait())
@@ -147,15 +198,17 @@ class AgentLoop:
                     await task
                 except asyncio.CancelledError:
                     pass
-                return "".join(text_parts), [], usage  # partial calls are dropped
+                return "".join(text_parts), [], usage, answered_by  # partial calls are dropped
             task.result()  # re-raise ProviderError
-            return "".join(text_parts), calls, usage
+            return "".join(text_parts), calls, usage, answered_by
         finally:
             stop.cancel()
 
     # ---- limits & accounting ---------------------------------------------------------------
-    def _account(self, u: Usage) -> None:
-        u.cost_usd = cost(self.model, u)
+    def _account(self, u: Usage, model: str = "") -> None:
+        model = model or self.model
+        u.cost_usd = cost(model, u)   # priced at the model that actually answered
+        self.cost_by_model[model] = self.cost_by_model.get(model, 0.0) + u.cost_usd
         self._last_turn_cost = u.cost_usd
         self.usage.add(u)
         self.emit({"type": "usage", "turn": self.turns, "cost_usd": round(self.usage.cost_usd, 5),
@@ -173,9 +226,10 @@ class AgentLoop:
             return "budget"
         return ""
 
-    def _result(self, success: bool, reason: str, summary: str, final_text: str) -> RunResult:
+    def _result(self, success: bool, reason: str, summary: str, final_text: str,
+                evidence: list[str] | None = None) -> RunResult:
         r = RunResult(success=success, summary=summary if not success else (summary or final_text),
-                      usage=self.usage, stop_reason=reason)
+                      usage=self.usage, stop_reason=reason, evidence=evidence or [])
         self.emit({"type": "done", "success": success, "stop_reason": reason,
                    "cost_usd": round(self.usage.cost_usd, 5), "turns": self.turns})
         return r

@@ -73,6 +73,20 @@ class LocalShell:
         self._idle = asyncio.Event()
         self._idle.set()
 
+    # ---- hooks for subclasses (ContainerShell overrides these) ------------------------------
+    def shell_argv(self) -> list[str]:
+        return [find_bash(), "--noprofile", "--norc"]
+
+    def cpath(self, p: Path) -> str:
+        """How the SHELL sees a host path (identity on the host; /workspace/... in a container)."""
+        return p.as_posix()
+
+    def host_cwd(self, reported: str) -> str:
+        """Map a directory reported by the shell back to a host path."""
+        return reported
+
+    init_extra = ""
+
     # ---- lifecycle -------------------------------------------------------------------------
     async def _start(self) -> None:
         kwargs: dict = {}
@@ -81,14 +95,14 @@ class LocalShell:
         else:
             kwargs["start_new_session"] = True     # own process group -> killpg reaches children
         self._proc = await asyncio.create_subprocess_exec(
-            find_bash(), "--noprofile", "--norc",
+            *self.shell_argv(),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT, cwd=self.cwd, env=self.env,
             limit=16 * 1024 * 1024, **kwargs)
-        init = "trap ':' INT\nexport PAGER=cat GIT_PAGER=cat GIT_TERMINAL_PROMPT=0\n"
+        init = "trap ':' INT\nexport PAGER=cat GIT_PAGER=cat GIT_TERMINAL_PROMPT=0\n" + self.init_extra
         if self.env_file.exists():
-            init += f". {_sh_quote(self.env_file.as_posix())} 2>/dev/null\n"
-        init += f"cd {_sh_quote(Path(self.cwd).as_posix())} 2>/dev/null\n"
+            init += f". {_sh_quote(self.cpath(self.env_file))} 2>/dev/null\n"
+        init += f"cd {_sh_quote(self.cpath(Path(self.cwd)))} 2>/dev/null\n"
         assert self._proc.stdin
         self._proc.stdin.write(init.encode())
         await self._proc.stdin.drain()
@@ -122,7 +136,7 @@ class LocalShell:
     # ---- commands --------------------------------------------------------------------------
     def _wrap(self, command: str) -> bytes:
         b64 = base64.b64encode(command.encode()).decode()
-        env_file = _sh_quote(self.env_file.as_posix())
+        env_file = _sh_quote(self.cpath(self.env_file))
         return (
             f"__forge_cmd=$(printf %s {b64} | base64 -d)\n"
             f"eval \"$__forge_cmd\" < /dev/null\n"
@@ -143,7 +157,7 @@ class LocalShell:
             if line.startswith(marker):
                 parts = line.decode("utf-8", "replace").rstrip("\r\n").split(" ", 2)
                 rc = int(parts[1]) if len(parts) > 1 and parts[1].lstrip("-").isdigit() else -1
-                cwd = parts[2] if len(parts) > 2 else self.cwd
+                cwd = self.host_cwd(parts[2]) if len(parts) > 2 else self.cwd
                 out = b"".join(chunks).decode("utf-8", "replace")
                 out = out.removesuffix("\n")  # the newline our printf added before the marker
                 if size > MAX_CAPTURE:
@@ -217,8 +231,8 @@ class LocalShell:
     # ---- background jobs -------------------------------------------------------------------
     async def run_background(self, command: str) -> str:
         job = uuid.uuid4().hex[:8]
-        out = (self.state_dir / f"bg-{job}.out").as_posix()
-        rc_file = (self.state_dir / f"bg-{job}.rc").as_posix()
+        out = self.cpath(self.state_dir / f"bg-{job}.out")
+        rc_file = self.cpath(self.state_dir / f"bg-{job}.rc")
         b64 = base64.b64encode(command.encode()).decode()
         script = (f"( eval \"$(printf %s {b64} | base64 -d)\"; echo $? > {_sh_quote(rc_file)} ) "
                   f"> {_sh_quote(out)} 2>&1 < /dev/null & echo $!")

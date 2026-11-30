@@ -16,6 +16,7 @@ class StreamEvent:
     tool_call: ToolCall | None = None
     usage: Usage = field(default_factory=Usage)
     stop_reason: str = ""
+    model: str = ""  # which model actually answered (set by the router; matters after failover)
 
 
 class ProviderError(Exception):

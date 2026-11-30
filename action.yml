@@ -1,0 +1,68 @@
+# FORGE PR review as a reusable GitHub Action (FR-14).
+#
+# Use it from any repository:
+#   - uses: KasundiRanaweera/forge@main
+#     with:
+#       anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+#
+# FORGE runs headless in PLAN mode (read-only: it cannot change or push anything), reviews the
+# PR diff, and posts the review as a PR comment. It never force-pushes.
+name: FORGE PR review
+description: Review a pull request with FORGE (read-only) and post the result as a comment
+branding:
+  icon: check-circle
+  color: orange
+inputs:
+  anthropic-api-key:
+    description: Anthropic API key
+    required: false
+  openai-api-key:
+    description: OpenAI API key (used as fallback, or as primary with `model`)
+    required: false
+  model:
+    description: Model spec, e.g. anthropic:claude-sonnet-4-5 or openai:gpt-4.1
+    required: false
+    default: anthropic:claude-sonnet-4-5
+  max-cost:
+    description: Hard budget cap in USD for this review
+    required: false
+    default: "0.60"
+  github-token:
+    description: Token used to post the comment
+    required: false
+    default: ${{ github.token }}
+outputs:
+  exit-code:
+    description: FORGE exit code (0 success, 1 not verified, 3 budget, 4 permission, 5 provider)
+    value: ${{ steps.review.outputs.exit-code }}
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@v6
+    - name: Install FORGE
+      shell: bash
+      run: uv tool install "git+https://github.com/${{ github.action_repository || 'KasundiRanaweera/forge' }}@${{ github.action_ref || 'main' }}"
+    - name: Review
+      id: review
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        OPENAI_API_KEY: ${{ inputs.openai-api-key }}
+        BASE_REF: ${{ github.base_ref }}
+      run: |
+        set +e
+        git fetch --no-tags origin "$BASE_REF" --depth=200
+        forge -p "Review the changes in this pull request: run 'git diff origin/$BASE_REF...HEAD'. \
+        Report bugs, missing tests, security problems and risky changes, most severe first, with \
+        file:line references and concrete fixes. Say LGTM if there is nothing that should block merging." \
+          --permission-mode plan --output-format json --model "${{ inputs.model }}" \
+          --max-cost "${{ inputs.max-cost }}" > forge-review.json
+        code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        python3 -c "import json;r=json.load(open('forge-review.json'));print('## FORGE review\n\n'+r['summary']+f\"\n\n<sub>cost \${r['cost_usd']:.3f} · exit {r['exit_code']}</sub>\")" > forge-review.md || echo "FORGE review failed (exit $code)" > forge-review.md
+    - name: Post comment
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: gh pr comment "${{ github.event.pull_request.number }}" --body-file forge-review.md

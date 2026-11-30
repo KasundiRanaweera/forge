@@ -5,6 +5,9 @@
     forge -p "goal" --output-format stream-json      headless / CI (FR-14)
     forge --workflow "goal"            fixed CrewAI pipeline: explore→plan→implement→verify→review
     forge --resume [SESSION_ID]        continue a session, even after kill -9 (FR-10)
+    forge -p "goal" --git-branch --git-commit --draft-pr      CI: branch, commit, draft PR (FR-14)
+    forge --mcp-server                 expose FORGE's tools to other apps over MCP stdio (FR-12)
+    forge --sandbox container          run all commands in a locked-down container (ADR-008)
 """
 from __future__ import annotations
 
@@ -30,6 +33,8 @@ HELP = """Commands:
   /rewind [N]                     list turns, or undo files + conversation back to before turn N
   /remember [--user|--local] TXT  add a note to FORGE.md (project by default)
   /agents                         list subagents from .forge/agents
+  /verify                         run the build/lint/type-check/test checks now
+  /commit [message]               commit the current changes (never pushes)
   /index                          code index status
   /help                           this help
   /exit                           quit
@@ -50,7 +55,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--max-turns", type=int, default=50)
     p.add_argument("--max-cost", type=float, default=0.60, help="Hard budget cap in USD (FR-15)")
     p.add_argument("--model", help="Override model, e.g. anthropic:claude-sonnet-4-5 or openai:gpt-4.1")
-    p.add_argument("--mcp-server", action="store_true", help="Expose FORGE tools as an MCP server")
+    p.add_argument("--mcp-server", action="store_true", help="Expose FORGE tools as an MCP server (stdio)")
+    p.add_argument("--sandbox", choices=["host", "container"], default=None,
+                   help="Where shell commands run (default from settings; container needs Docker/Podman)")
+    p.add_argument("--git-branch", action="store_true", help="Headless: work on a new forge/<goal> branch")
+    p.add_argument("--git-commit", action="store_true", help="Headless: commit the result if it succeeded")
+    p.add_argument("--draft-pr", action="store_true",
+                   help="Headless: push the forge/* branch (never force) and open a draft PR with gh")
     p.add_argument("--version", action="version", version=f"forge {__version__}")
     return p
 
@@ -66,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["FORGE_MODEL"] = args.model
     limits = Limits(max_turns=args.max_turns, max_cost_usd=args.max_cost)
     try:
+        if args.mcp_server:
+            return asyncio.run(run_mcp_server(args, limits))
         if args.headless_goal:
             return asyncio.run(run_headless(args, limits))
         return asyncio.run(run_interactive(args, limits))
@@ -76,12 +89,39 @@ def main(argv: list[str] | None = None) -> int:
         return ExitCode.INTERRUPTED
 
 
+async def run_mcp_server(args: argparse.Namespace, limits: Limits) -> int:
+    """stdout is the MCP channel, so nothing else may be printed there."""
+    from forge.interface.headless import HeadlessFrontend
+    from forge.interface.mcp_server import serve_stdio
+    from forge.orchestrator.app import build_agent, find_root
+    fe = HeadlessFrontend("text", out=sys.stderr, err=sys.stderr, auto_approve_plan=False)
+    agent = build_agent(find_root(Path.cwd()), fe, PermissionMode(args.permission_mode or "plan"),
+                        limits, headless=True, sandbox_mode=args.sandbox)
+    try:
+        await agent.start()
+        await serve_stdio(agent)
+    finally:
+        await agent.close()
+    return ExitCode.SUCCESS
+
+
 async def run_headless(args: argparse.Namespace, limits: Limits) -> int:
+    from forge.interface.gitops import GitOps, GitOpsError
     from forge.interface.headless import HeadlessFrontend
     from forge.orchestrator.app import build_agent, find_root
     fe = HeadlessFrontend(args.output_format)
     mode = PermissionMode(args.permission_mode or "accept-edits")
-    agent = build_agent(find_root(Path.cwd()), fe, mode, limits, headless=True, resume=args.resume)
+    root = find_root(Path.cwd())
+    git = GitOps(root)
+    branch = ""
+    if args.git_branch or args.draft_pr:
+        try:
+            branch = git.create_branch(args.headless_goal)
+            fe.emit({"type": "git", "action": "branch", "branch": branch})
+        except GitOpsError as e:
+            print(f"forge: {e}", file=sys.stderr)
+            return ExitCode.USAGE_ERROR
+    agent = build_agent(root, fe, mode, limits, headless=True, resume=args.resume, sandbox_mode=args.sandbox)
     for note in agent.resume_notes:
         fe.emit({"type": "resume", "note": note})
     loop = asyncio.get_running_loop()
@@ -90,6 +130,7 @@ async def run_headless(args: argparse.Namespace, limits: Limits) -> int:
     except (NotImplementedError, RuntimeError):
         pass  # Windows: KeyboardInterrupt is handled in main()
     try:
+        await agent.start()
         if args.workflow:
             from forge.orchestrator.flow import run_workflow
             result = await run_workflow(agent, args.headless_goal)
@@ -97,6 +138,16 @@ async def run_headless(args: argparse.Namespace, limits: Limits) -> int:
             result = await agent.loop.run(args.headless_goal)
     finally:
         await agent.close()
+    if result.success and (args.git_commit or args.draft_pr):
+        try:
+            sha = git.commit(f"forge: {args.headless_goal}", result.summary[:3000])
+            fe.emit({"type": "git", "action": "commit", "sha": sha})
+            if args.draft_pr and sha:
+                git.push(branch)
+                url = git.draft_pr(branch, f"FORGE: {args.headless_goal}", result.summary)
+                fe.emit({"type": "git", "action": "draft_pr", "url": url})
+        except GitOpsError as e:
+            fe.emit({"type": "error", "message": str(e)})
     return int(fe.finish(result))
 
 
@@ -111,7 +162,8 @@ async def run_interactive(args: argparse.Namespace, limits: Limits) -> int:
     fe = TuiFrontend()
     root = find_root(Path.cwd())
     agent = build_agent(root, fe, PermissionMode(args.permission_mode or "ask"), limits,
-                        resume=args.resume)
+                        resume=args.resume, sandbox_mode=args.sandbox)
+    await agent.start()
     mode = PermissionMode(args.permission_mode or agent.settings.permission_mode)
     try:
         agent.policy.set_mode(mode)
@@ -184,6 +236,8 @@ async def handle_slash(text: str, agent: Any, fe: Any) -> str:
         say(f"input {u.input_tokens:,} · output {u.output_tokens:,} · cache read "
             f"{u.cache_read_tokens:,} ({u.cache_hit_rate:.0%} hit) · main ${u.cost_usd:.4f}"
             f" · subagents ${sub:.4f} · cap ${agent.loop.limits.max_cost_usd:.2f}")
+        for model, c in getattr(agent.loop, "cost_by_model", {}).items():
+            say(f"  {model}: ${c:.4f}")
     elif cmd == "context":
         ce = agent.loop.context
         if rest == "compact":
@@ -229,6 +283,20 @@ async def handle_slash(text: str, agent: Any, fe: Any) -> str:
             say("no subagents found in .forge/agents")
     elif cmd == "index":
         say(str(agent.env.index.stats()))
+    elif cmd == "verify":
+        v = agent.loop.verifier
+        if not v or not v.commands:
+            say("no verification commands found; add \"verify\": {\"commands\": [...]} to settings")
+        else:
+            report = await v.run(agent.loop.runtime)
+            say(report.markdown(), markup=False)
+    elif cmd == "commit":
+        from forge.interface.gitops import GitOps, GitOpsError
+        try:
+            sha = GitOps(agent.env.root).commit(rest or "forge: work in progress")
+            say(f"committed {sha[:8]}" if sha else "nothing to commit")
+        except GitOpsError as e:
+            say(f"[red]{e}[/red]")
     else:
         say(f"unknown command /{cmd} — try /help")
     return ""

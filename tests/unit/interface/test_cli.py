@@ -51,6 +51,7 @@ def test_missing_api_key_is_a_clean_usage_error(ws, monkeypatch, capsys):
 
 def test_unknown_provider(ws, monkeypatch, capsys):
     monkeypatch.chdir(ws)
+    monkeypatch.delenv("FORGE_MODEL", raising=False)  # main() sets it; restored after the test
     assert cli.main(["-p", "x", "--model", "acme:big"]) == ExitCode.USAGE_ERROR
 
 

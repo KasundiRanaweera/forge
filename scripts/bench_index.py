@@ -52,8 +52,8 @@ def main() -> None:
     warm = time.perf_counter() - t
     times = {"defined": [], "used": [], "semantic": []}
     for i in range(50):
-        for kind, fn in (("defined", lambda: idx.where_defined(f"helper_{i}")),
-                         ("used", lambda: idx.where_used(f"helper_{i}")),
+        for kind, fn in (("defined", lambda i=i: idx.where_defined(f"helper_{i}")),
+                         ("used", lambda i=i: idx.where_used(f"helper_{i}")),
                          ("semantic", lambda: idx.semantic_search("process order for user", 10))):
             t = time.perf_counter()
             fn()

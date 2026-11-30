@@ -46,6 +46,7 @@ SECRET_PATTERNS = pathspec.PathSpec.from_lines("gitignore", [
 # Files the agent must never change (T4): its own permission config and git internals.
 PROTECTED_WRITE = pathspec.PathSpec.from_lines("gitignore", [
     ".forge/settings.json", ".forge/settings.local.json", ".forge/hooks/", ".git/",
+    ".forge/agents/", ".forge/commands/",   # an agent must not grant itself tools or commands
 ])
 NO_PATH_TOOLS = {"TodoWrite", "ExitPlanMode", "BashOutput"}
 
@@ -59,6 +60,10 @@ READ_ONLY_CMDS = {
 }
 GIT_READ_SUBCMDS = {"status", "log", "diff", "show", "rev-parse", "ls-files", "blame", "grep",
                     "describe", "shortlog", "ls-tree", "cat-file", "merge-base", "reflog"}
+# Commands that talk to the network. URL arguments are checked against the egress allowlist;
+# raw-socket / remote-shell tools always need approval (and are denied in plan/headless).
+URL_CMDS = {"curl", "wget", "http", "https", "xh", "aria2c"}
+SOCKET_CMDS = {"nc", "ncat", "netcat", "socat", "telnet", "ssh", "scp", "sftp", "ftp", "rsync"}
 FIND_WRITE_FLAGS = {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"}
 
 
@@ -103,6 +108,10 @@ def hard_deny_reason(cmd: SimpleCommand) -> str:
         return "writing to a raw device is never allowed"
     if name == "chmod" and "-R" in args and any(t in ("/", "~") for t in args):
         return "recursive chmod of root or home"
+    if name in ("docker", "podman") and any(
+            a == "--privileged" or "docker.sock" in a or a.startswith(("/:", "-v/:")) or a in ("--pid=host", "--net=host", "--network=host")
+            for a in args):
+        return "privileged containers, host mounts and the Docker socket are sandbox escapes"
     return ""
 
 
@@ -261,12 +270,45 @@ class PolicyEngine:
             return Verdict(Decision.ALLOW, f"all {len(verdicts)} parts allowed", v.matched_rule)
         return v
 
+    def _network_check(self, c: SimpleCommand, label: str) -> Verdict | None:
+        """Egress allowlist for shell commands (the container proxy enforces it again)."""
+        from forge.tools.misc_tools import host_allowed
+        if c.name in URL_CMDS:
+            urls = [a for a in c.argv[1:] if "://" in a or (a and not a.startswith("-") and "." in a.split("/")[0])]
+            for u in urls:
+                full = u if "://" in u else f"https://{u}"
+                if DYNAMIC in u or not host_allowed(full, self.egress_allowlist):
+                    host = urlparse(full).hostname or u
+                    return Verdict(Decision.DENY, f"{label}: {host} is not on the egress allowlist")
+            if not urls:
+                return Verdict(Decision.ASK, f"{label}: network command with no checkable URL")
+        if c.name in SOCKET_CMDS:
+            if self.mode == PermissionMode.PLAN:
+                return Verdict(Decision.DENY, f"{label}: network access is not allowed in plan mode")
+            v = self._match("Bash", lambda r: bash_rule_matches(r, c.argv))  # a user rule decides
+            return v or Verdict(Decision.ASK, f"{label} opens a network connection")
+        return None
+
+    def _outside_arg(self, c: SimpleCommand) -> str:
+        """First argument that is a path outside the workspace (/etc/x, ~/.., ../..)."""
+        for arg in c.argv[1:]:
+            if DYNAMIC in arg or arg.startswith("-") or not arg:
+                continue
+            if arg.startswith(("/", "~", "..")) or (len(arg) > 2 and arg[1] == ":" and arg[2] in "\\/"):
+                try:
+                    if not is_within(self.root, resolve(self.root, arg)):
+                        return arg
+                except (OSError, ValueError):
+                    return arg
+        return ""
+
     def _secret_arg(self, c: SimpleCommand) -> str:
         """Any argument naming a secrets file (cat .env, cp id_rsa x, grep KEY .env ...)."""
         for arg in c.argv[1:]:
             if DYNAMIC in arg or not arg or arg.startswith("-"):
                 continue
             value = arg.split("=", 1)[1] if arg.startswith("--") and "=" in arg else arg
+            value = value.lstrip("@")  # curl -d @.env / --data-binary @file
             try:
                 if self._is_secret(resolve(self.root, value)):
                     return value
@@ -282,6 +324,10 @@ class PolicyEngine:
         secret = self._secret_arg(c)
         if secret:
             return Verdict(Decision.DENY, f"{label} touches {secret}, which may contain secrets")
+        net = self._network_check(c, label)
+        if net:
+            return net
+        outside = self._outside_arg(c)
         read_only = is_read_only_command(c)
         if self.mode == PermissionMode.PLAN and not read_only:
             return Verdict(Decision.DENY, f"{label} may change things; plan mode is read-only")
@@ -291,5 +337,7 @@ class PolicyEngine:
         if c.dynamic_name:
             return Verdict(Decision.ASK, f"{label}: command name is computed at runtime")
         if read_only:
+            if outside:  # same rule as the Read tool: outside the workspace needs approval
+                return Verdict(Decision.ASK, f"{label} reads {outside}, outside the workspace")
             return Verdict(Decision.ALLOW, f"{label} is read-only")
         return self._mode_default(f"running {label}", writes=True)

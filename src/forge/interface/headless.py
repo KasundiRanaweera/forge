@@ -55,7 +55,8 @@ class HeadlessFrontend:
         code = exit_code_for(r, bool(self.denied))
         payload = {"type": "result", "success": r.success, "stop_reason": r.stop_reason,
                    "summary": r.summary, "cost_usd": round(r.usage.cost_usd, 5),
-                   "exit_code": int(code), "permission_denials": self.denied}
+                   "exit_code": int(code), "permission_denials": self.denied,
+                   "evidence": r.evidence}
         if self.fmt == "json":
             self.out.write(json.dumps(payload, ensure_ascii=False) + "\n")
         elif self.fmt == "stream-json":
@@ -71,5 +72,5 @@ def exit_code_for(r: RunResult, had_denials: bool) -> ExitCode:
     return {
         "budget": ExitCode.BUDGET_EXCEEDED, "turn": ExitCode.BUDGET_EXCEEDED,
         "token": ExitCode.BUDGET_EXCEEDED, "interrupted": ExitCode.INTERRUPTED,
-        "provider_error": ExitCode.PROVIDER_ERROR,
+        "provider_error": ExitCode.PROVIDER_ERROR, "verification_failed": ExitCode.VERIFICATION_FAILED,
     }.get(r.stop_reason, ExitCode.PERMISSION_DENIED if had_denials else ExitCode.VERIFICATION_FAILED)

@@ -55,6 +55,21 @@ class TuiFrontend:
         elif t == "compacted":
             self.console.print(f"[dim]context compacted: {e['messages_before']} → "
                                f"{e['messages_after']} messages[/dim]")
+        elif t == "verification":
+            colour = "green" if e["passed"] else "red"
+            self.console.print(Panel(Markdown(e["markdown"]), title="Verification",
+                                     border_style=colour, expand=False))
+        elif t == "retry":
+            self.console.print(f"[yellow]↻ {e['provider']} busy, retry {e['attempt']} in {e['delay_s']}s[/yellow]")
+        elif t == "failover":
+            self.console.print(f"[yellow]⇄ switching model: {e['from']} → {e['to']}[/yellow]")
+        elif t == "redacted":
+            self.console.print(f"[dim]🔒 {e['count']} secret(s) redacted before sending to the model[/dim]")
+        elif t == "hook":
+            if e["exit_code"] not in (0,):
+                self.console.print(f"[dim]hook {e['event']}: `{escape(e['command'])}` exit {e['exit_code']}[/dim]")
+        elif t == "mcp":
+            self.console.print(f"[dim]MCP server {e['server']}: {e['tools']} tools[/dim]")
         elif t == "workflow":
             self.console.print(f"[bold magenta]── {e['step']} ──[/bold magenta]")
         elif t == "todos":

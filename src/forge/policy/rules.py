@@ -145,6 +145,9 @@ def load_settings(root: Path, home: Path | None = None) -> Settings:
         s.egress_allowlist += data.get("sandbox", {}).get("egressAllowlist", [])
         for event, hooks in data.get("hooks", {}).items():
             s.hooks.setdefault(event, []).extend(hooks)
+        merged_mcp = {**s.raw.get("mcpServers", {}), **data.get("mcpServers", {})}
         s.raw.update(data)
+        if merged_mcp:
+            s.raw["mcpServers"] = merged_mcp
     s.egress_allowlist = sorted(set(s.egress_allowlist))
     return s
