@@ -1,6 +1,7 @@
 """Shared fixtures. Everything runs offline: the model is a ScriptedProvider."""
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,23 @@ def ws(tmp_path: Path) -> Path:
     return root
 
 
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=root, check=True, capture_output=True)
+
+
+@pytest.fixture
+def git_ws(ws: Path) -> Path:
+    """The same small project, as a git repo with one commit."""
+    _git(ws, "init", "-q", "-b", "main")
+    _git(ws, "config", "user.email", "t@t")
+    _git(ws, "config", "user.name", "t")
+    from forge.orchestrator.app import ensure_forge_gitignore
+    ensure_forge_gitignore(ws)
+    _git(ws, "add", "-A")
+    _git(ws, "commit", "-q", "-m", "init")
+    return ws
+
+
 @pytest.fixture
 def session(ws: Path) -> Session:
     return Session(root=ws)
@@ -70,12 +88,12 @@ def ctx(ws: Path, session: Session) -> ToolContext:
 async def make_agent(ws: Path, tmp_path: Path):  # type: ignore[no-untyped-def]
     agents = []
 
-    def _make(provider, mode=PermissionMode.ACCEPT_EDITS, frontend=None, limits=None,
-              headless=False, settings=None):  # type: ignore[no-untyped-def]
+    def _make(provider=None, mode=PermissionMode.ACCEPT_EDITS, frontend=None, limits=None,
+              headless=False, settings=None, root=None, resume=None, provider_for=None):  # type: ignore[no-untyped-def]
         fe = frontend or RecordingFrontend()
-        a = build_agent(ws, fe, mode, limits or Limits(), headless=headless, provider=provider,
+        a = build_agent(root or ws, fe, mode, limits or Limits(), headless=headless, provider=provider,
                         model="claude-sonnet-4-5", settings=settings or Settings(),
-                        home=tmp_path / "home")
+                        home=tmp_path / "home", resume=resume, provider_for=provider_for)
         agents.append(a)
         return a, fe
 

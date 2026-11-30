@@ -1,33 +1,67 @@
-"""Wires the layers together into one runnable agent. The CLI, tests and (in Step 3) the
-subagent scheduler all build agents through here, so wiring lives in exactly one place."""
+"""Wires the layers together. The CLI, the tests, the subagent factory and the CrewAI flow all
+build agents through here, so the wiring lives in exactly one place.
+
+    AgentEnv      - things shared by the main agent and all its subagents
+                    (settings, frontend, model choice, code index, memory, budget, worktrees)
+    build_loop()  - one AgentLoop: policy engine + tools + shell + context engine
+    build_agent() - the main agent: env + loop + recorder (+ resume) + subagent factory
+"""
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from forge.core.types import Limits, PermissionMode
+from forge.context.engine import ContextEngine
+from forge.core.types import Limits, Message, PermissionMode, ToolError, ToolResult
 from forge.llm.interface import Provider, ProviderError
+from forge.memory.code_index import CodeIndex
+from forge.memory.forgemd import ProjectMemory
 from forge.orchestrator.loop import AgentLoop
 from forge.orchestrator.plan import PlanController
 from forge.orchestrator.prompts import build_system_prompt
 from forge.orchestrator.session import Session
+from forge.orchestrator.subagents import SubagentFactory, TaskTool, load_specs
 from forge.policy.engine import PolicyEngine
+from forge.policy.interface import Rule
 from forge.policy.rules import Settings, load_settings
 from forge.sandbox.detect import running_in_container
 from forge.sandbox.shell import LocalShell
+from forge.sandbox.worktrees import WorktreeManager, is_git_repo
+from forge.state.recorder import Recorder
+from forge.tools.code_search import CodeSearchTool
 from forge.tools.interface import ToolContext, ToolRegistry
 from forge.tools.runtime import ToolRuntime, default_tools
 
 DEFAULT_MODEL = "anthropic:claude-sonnet-4-5"
+FORGE_GITIGNORE = """# FORGE runtime files. Commit agents/, commands/ and settings.json; ignore the rest.
+sessions/
+checkpoints/
+outputs/
+shell/
+index/
+settings.local.json
+.gitignore
+"""
+
+
+def ensure_forge_gitignore(root: Path) -> None:
+    """Keep FORGE's runtime state out of the user's git status, without them editing .gitignore."""
+    p = root / ".forge" / ".gitignore"
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(FORGE_GITIGNORE, encoding="utf-8")
+ProviderFor = Callable[[str, str], tuple[Provider, str]]
 
 
 def find_root(start: Path) -> Path:
     try:
         out = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=start,
-                             capture_output=True, text=True, timeout=5)
+                             capture_output=True, text=True, timeout=5, check=False)
         if out.returncode == 0 and out.stdout.strip():
             return Path(out.stdout.strip()).resolve()
     except (OSError, subprocess.SubprocessError):
@@ -47,6 +81,117 @@ def make_provider(spec: str) -> tuple[Provider, str]:
     raise ProviderError(f"unknown provider '{name}' in model spec '{spec}'")
 
 
+def resolve_model_spec(wanted: str, settings: Settings, default: str) -> str:
+    """'inherit' -> default; 'fast'/'strong' -> settings.models tier; 'x:y' -> as is."""
+    if not wanted or wanted == "inherit":
+        return default
+    if ":" in wanted:
+        return wanted
+    tier = settings.models.get(wanted)
+    return tier if isinstance(tier, str) and ":" in tier else default
+
+
+@dataclass
+class AgentEnv:
+    root: Path
+    settings: Settings
+    frontend: Any
+    limits: Limits
+    headless: bool
+    base_mode: PermissionMode
+    provider_for: ProviderFor
+    default_model: str
+    index: CodeIndex
+    memory: ProjectMemory
+    session: Session                       # the MAIN agent's session
+    cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
+    worktrees: WorktreeManager | None = None
+    factory: SubagentFactory | None = None
+    main_loop: AgentLoop | None = None
+    memory_text: str = ""
+
+    def emit(self, e: dict[str, Any]) -> None:
+        self.frontend.emit(e)
+
+    def spent(self) -> float:
+        main = self.main_loop.usage.cost_usd if self.main_loop else 0.0
+        return main + (self.factory.spent_usd if self.factory else 0.0)
+
+    def remaining_budget(self) -> float:
+        return self.limits.max_cost_usd - self.spent()
+
+
+def build_loop(env: AgentEnv, root: Path, mode: PermissionMode, tool_names: list[str] | None = None,
+               extra_rules: list[Rule] | None = None, agent_name: str = "main", system_extra: str = "",
+               model_spec: str = "inherit", limits: Limits | None = None,
+               session: Session | None = None, extra_tools: list[Any] | None = None
+               ) -> tuple[AgentLoop, LocalShell]:
+    """One agent loop with its own policy engine, tools, shell and context engine."""
+    is_main = agent_name == "main"
+    emit = env.emit if is_main else _tagged_emit(env, agent_name)
+    policy = PolicyEngine(mode, env.settings.rules + (extra_rules or []), root,
+                          in_container=running_in_container(), headless=env.headless,
+                          egress_allowlist=env.settings.egress_allowlist)
+    if session is None:
+        session = Session(root=root, emit=emit, memory=env.memory)
+    shell = LocalShell(root, env.root / ".forge" / "shell" / agent_name)
+    ctx = ToolContext(root=root, session=session, shell=shell, cancel_event=env.cancel_event,
+                      egress_allowlist=env.settings.egress_allowlist)
+    tools = default_tools() + [CodeSearchTool(env.index)] + (extra_tools or [])
+    if tool_names is not None:
+        tools = [t for t in tools if t.name in tool_names]
+    runtime = ToolRuntime(ToolRegistry(tools), policy, ctx, env.frontend.ask_permission, emit=emit)
+    spec = resolve_model_spec(model_spec, env.settings, env.default_model)
+    provider, model = env.provider_for(agent_name, spec)
+
+    def system() -> str:
+        return build_system_prompt(root, plan_mode=policy.mode == PermissionMode.PLAN and is_main,
+                                   project_memory=env.memory_text) + system_extra
+
+    ctx_cfg = env.settings.raw.get("context", {})
+    fast = resolve_model_spec("fast", env.settings, spec)
+    context = ContextEngine(provider, model, threshold=float(ctx_cfg.get("compactThreshold", 0.8)),
+                            summariser=env.provider_for("summariser", fast), emit=emit)
+    loop = AgentLoop(provider, model, runtime, system, limits or env.limits, emit=emit, context=context)
+    loop.policy = policy
+    return loop, shell
+
+
+def _tagged_emit(env: AgentEnv, agent: str) -> Callable[[dict[str, Any]], None]:
+    """Subagent events are tagged with the agent name; streamed text is not shown (only the
+    final report matters), tool activity is."""
+    def emit(e: dict[str, Any]) -> None:
+        if e["type"] in ("tool_start", "tool_end", "error", "escalation"):
+            env.emit({**e, "agent": agent})
+    return emit
+
+
+def repair_history(history: list[Message]) -> tuple[list[Message], int]:
+    """After a crash an assistant message may have tool calls with no results. Add an
+    INTERRUPTED result for each, right after the results that do exist, so the conversation
+    is valid for the model again."""
+    out: list[Message] = []
+    added, i = 0, 0
+    while i < len(history):
+        m = history[i]
+        out.append(m)
+        i += 1
+        if m.role == "assistant" and m.tool_calls:
+            got = set()
+            while i < len(history) and history[i].role == "tool":
+                out.append(history[i])
+                if history[i].tool_result:
+                    got.add(history[i].tool_result.call_id)
+                i += 1
+            for c in m.tool_calls:
+                if c.id not in got:
+                    out.append(Message("tool", tool_result=ToolResult(c.id, False, error=ToolError(
+                        "INTERRUPTED", "FORGE stopped (crash or kill) before this call reported back.",
+                        "Check the current state of the files (Read them) before continuing."))))
+                    added += 1
+    return out, added
+
+
 @dataclass
 class Agent:
     loop: AgentLoop
@@ -54,32 +199,104 @@ class Agent:
     session: Session
     shell: LocalShell
     settings: Settings
+    env: AgentEnv
+    recorder: Recorder
+    resume_notes: list[str] = field(default_factory=list)
+
+    @property
+    def index(self) -> CodeIndex:
+        return self.env.index
 
     async def close(self) -> None:
         await self.shell.close()
+
+    def remember(self, note: str, scope: str = "project") -> Path:
+        path = self.env.memory.remember(note, scope)  # type: ignore[arg-type]
+        self.env.memory_text = self.env.memory.load()
+        return path
+
+    def rewind(self, to_turn: int) -> list[str]:
+        self.loop.history, restored = self.recorder.rewind(to_turn, self.loop.history)
+        for rel in restored:  # the model must re-read restored files before editing them
+            self.session.read_tracker.forget(self.env.root / rel)
+        self.env.index.update([self.env.root / r for r in restored])
+        return restored
 
 
 def build_agent(root: Path, frontend: Any, mode: PermissionMode, limits: Limits,
                 headless: bool = False, provider: Provider | None = None, model: str | None = None,
                 settings: Settings | None = None, home: Path | None = None,
-                after_plan_mode: PermissionMode = PermissionMode.ACCEPT_EDITS) -> Agent:
+                after_plan_mode: PermissionMode = PermissionMode.ACCEPT_EDITS,
+                provider_for: ProviderFor | None = None, resume: str | None = None,
+                build_index: bool = True) -> Agent:
+    root = root.resolve()
+    ensure_forge_gitignore(root)
     settings = settings or load_settings(root, home)
-    in_container = running_in_container()
-    policy = PolicyEngine(mode, settings.rules, root, in_container=in_container,
-                          headless=headless, egress_allowlist=settings.egress_allowlist)
-    session = Session(root=root, emit=frontend.emit)
-    session.plan = PlanController(session, policy, frontend.review_plan, after_plan_mode)
-    shell = LocalShell(root, root / ".forge" / "shell")
-    ctx = ToolContext(root=root, session=session, shell=shell,
-                      egress_allowlist=settings.egress_allowlist)
-    runtime = ToolRuntime(ToolRegistry(default_tools()), policy, ctx, frontend.ask_permission,
-                          emit=frontend.emit)
-    if provider is None:
-        spec = os.environ.get("FORGE_MODEL") or settings.models.get("orchestrator", DEFAULT_MODEL)
-        provider, model = make_provider(spec)
+    default_spec = os.environ.get("FORGE_MODEL") or settings.models.get("orchestrator", DEFAULT_MODEL)
+    if provider_for is None:
+        if provider is not None:
+            provider_for = lambda name, spec: (provider, model or "")  # noqa: E731 - tests
+        else:
+            cache: dict[str, tuple[Provider, str]] = {}
 
-    def system() -> str:
-        return build_system_prompt(root, plan_mode=policy.mode == PermissionMode.PLAN)
+            def provider_for(name: str, spec: str) -> tuple[Provider, str]:
+                if spec not in cache:
+                    cache[spec] = make_provider(spec)
+                return cache[spec]
+    memory = ProjectMemory(root, home)
+    session = Session(root=root, emit=frontend.emit, memory=memory)
+    index = CodeIndex(root)
+    env = AgentEnv(root, settings, frontend, limits, headless, mode, provider_for, default_spec,
+                   index, memory, session, memory_text=memory.load(Path.cwd()))
+    if build_index:
+        index.build_in_background()
+    session.change_listeners.append(index.update)
+    if is_git_repo(root):
+        try:
+            env.worktrees = WorktreeManager(root, "s")
+        except Exception:  # noqa: BLE001 - parallel writers just run without worktrees
+            env.worktrees = None
 
-    loop = AgentLoop(provider, model or "", runtime, system, limits, emit=frontend.emit)
-    return Agent(loop, policy, session, shell, settings)
+    recorder = Recorder(root, None if not resume else (None if resume == "latest" else resume))
+    if resume == "latest":
+        from forge.state.session_store import SessionStore
+        latest = SessionStore.latest(root)
+        if latest:
+            recorder = Recorder(root, latest)
+    session.recorder = recorder
+    if env.worktrees:
+        env.worktrees.session_id = recorder.session_id
+        env.worktrees.prefix = f"forge/{recorder.session_id}"
+
+    specs = load_specs(root, home)
+    max_parallel = int(settings.raw.get("subagents", {}).get("maxParallel", 3))
+    factory = SubagentFactory(env, specs, max_parallel)
+    env.factory = factory
+    policy_holder: list[Any] = []
+    extra = []
+    if specs:
+        task_tool = TaskTool(factory, None)
+        extra.append(task_tool)
+        policy_holder.append(task_tool)
+    loop, shell = build_loop(env, root, mode, session=session, extra_tools=extra)
+    for t in policy_holder:
+        t.policy = loop.policy
+    loop.extra_cost = lambda: factory.spent_usd
+    env.main_loop = loop
+    session.plan = PlanController(session, loop.policy, frontend.review_plan, after_plan_mode)
+
+    notes: list[str] = []
+    if resume and recorder.store.path.exists():
+        loaded, notes = recorder.load()
+        loop.history, added = repair_history(loaded.history)
+        if added:
+            notes.append(f"{added} tool call(s) had no result after the crash; marked INTERRUPTED")
+            recorder.log_replace(loop.history, "resume-repair")
+        session.todos = loaded.todos
+        if loaded.mode and loaded.mode != PermissionMode.BYPASS.value:
+            loop.policy.set_mode(PermissionMode(loaded.mode))
+        if loaded.torn_lines:
+            notes.append(f"ignored {loaded.torn_lines} half-written log line(s)")
+    else:
+        recorder.start({"root": str(root), "model": default_spec, "mode": mode.value})
+    return Agent(loop, loop.policy, session, shell, settings, env, recorder, notes)

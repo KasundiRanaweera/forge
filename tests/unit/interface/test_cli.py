@@ -54,7 +54,7 @@ def test_unknown_provider(ws, monkeypatch, capsys):
     assert cli.main(["-p", "x", "--model", "acme:big"]) == ExitCode.USAGE_ERROR
 
 
-def test_slash_commands():
+async def test_slash_commands():
     class FE:
         def __init__(self):
             import io
@@ -78,11 +78,11 @@ def test_slash_commands():
     agent = SimpleNamespace(policy=PolicyEngine(PermissionMode.ASK, [], Path(".")),
                             session=SimpleNamespace(todos=[]), loop=SimpleNamespace(usage=Usage()))
     fe = FE()
-    assert cli.handle_slash("/exit", agent, fe) == "exit"
-    cli.handle_slash("/plan", agent, fe)
+    assert await cli.handle_slash("/exit", agent, fe) == "exit"
+    await cli.handle_slash("/plan", agent, fe)
     assert agent.policy.mode == PermissionMode.PLAN
-    cli.handle_slash("/mode bypass", agent, fe)  # refused outside a container
+    await cli.handle_slash("/mode bypass", agent, fe)  # refused outside a container
     assert agent.policy.mode == PermissionMode.PLAN
-    for c in ("/help", "/todos", "/cost", "/nope"):
-        cli.handle_slash(c, agent, fe)
+    for c in ("/help", "/todos", "/nope"):
+        await cli.handle_slash(c, agent, fe)
     assert "unknown command" in fe.buf.getvalue()

@@ -66,9 +66,9 @@ main runtime flows, and how each functional requirement maps to a layer.
 
 ### 4.1 One turn of the agent loop (FR-01)
 
-Tools in this step (13): Read, Write, Edit, MultiEdit, LS, Glob, Grep, Bash, BashOutput,
-KillShell, WebFetch, TodoWrite, ExitPlanMode. Step 3 adds Task (subagents) and CodeSearch;
-Step 4 adds MCP tools.
+Tools (15): Read, Write, Edit, MultiEdit, LS, Glob, Grep, Bash, BashOutput, KillShell,
+WebFetch, TodoWrite, ExitPlanMode, Task (subagents), CodeSearch (code index).
+Step 4 adds MCP tools (`mcp__server__tool`).
 
 1. `PromptBuilder` assembles: static system prompt + tool schemas (cache breakpoint) → FORGE.md
    memory (cache breakpoint) → compacted summary → recent turns.
@@ -95,6 +95,10 @@ to the user's chosen write mode.
 
 ### 4.3 Multi-agent flow (FR-06, FR-07)
 
+Two entry points share `SubagentFactory.dispatch` (ADR-010): the `Task` tool (dynamic, default)
+and the CrewAI Flow below (`forge --workflow`). Parallel writers: see ADR-005.
+
+
 Implemented as a CrewAI **Flow** (`@start` → `@listen` steps):
 
 ```
@@ -110,6 +114,11 @@ Merging tries `git merge` per branch; textual conflicts are given to an Implemen
 if it can't produce a version where tests pass, the conflict is marked *semantic* and escalated.
 
 ### 4.4 Crash recovery (FR-10)
+
+Implemented in `state/recorder.py`. Besides file-tool writes, changes made by Bash commands are
+captured by snapshotting the working tree with a private git index before/after each
+non-read-only command, so `/rewind` also undoes `sed -i`, code generators, etc.
+
 
 Before each write, the old bytes go into a content-addressed blob store
 (`.forge/checkpoints/blobs/<sha256>`) and a `{turn, path, before_sha, after_sha}` record is
@@ -139,11 +148,11 @@ end of turn N and truncates the conversation to the same point.
 | FR-03 Stale-write | L3 | `tools/read_tracker.py` | ✅ Step 2 |
 | FR-04 Permissions | L4 | `policy/{engine,rules,shell_ast}.py` | ✅ Step 2 |
 | FR-05 Plan mode | L1, L2 | `orchestrator/plan.py`, `interface/tui.py` | ✅ Step 2 |
-| FR-06 Subagents | L2 | `orchestrator/subagents.py`, `.forge/agents/` | planned |
-| FR-07 Parallel writers | L2, L7 | `sandbox/worktrees.py`, `orchestrator/merge.py` | planned |
-| FR-08 Context | L5 | `context/{tokens,compactor,prompt}.py` | planned |
-| FR-09 Memory & index | L6 | `memory/{forgemd,symbols,embeddings}.py` | planned |
-| FR-10 Checkpoints | L8 | `state/{checkpoints,session}.py` | planned |
+| FR-06 Subagents | L2 | `orchestrator/subagents.py` (Task tool), `orchestrator/flow.py` (CrewAI), `.forge/agents/` | ✅ Step 3 |
+| FR-07 Parallel writers | L2, L7 | `sandbox/worktrees.py`, `orchestrator/subagents.py` (WriterBatch) | ✅ Step 3 |
+| FR-08 Context | L5 | `context/engine.py`, `tools/runtime.py` (truncation), `llm/*_provider.py` (cache breakpoints) | ✅ Step 3 |
+| FR-09 Memory & index | L6 | `memory/{forgemd,code_index,embeddings}.py`, `tools/code_search.py` | ✅ Step 3 |
+| FR-10 Checkpoints | L8 | `state/{session_store,checkpoints,recorder}.py` | ✅ Step 3 |
 | FR-11 Hooks | L4 | `policy/hooks.py` | planned |
 | FR-12 MCP | L3 | `tools/mcp_client.py`, `interface/mcp_server.py` | planned |
 | FR-13 Self-verify | L2 | `orchestrator/verify.py` | planned |
@@ -154,7 +163,7 @@ end of turn N and truncates the conversation to the same point.
 
 ## 7. ADR index
 
-See `docs/adr/`. ADR-001 … ADR-008.
+See `docs/adr/`. ADR-001 … ADR-010.
 
 ## 8. Threat model
 

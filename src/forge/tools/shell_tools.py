@@ -7,6 +7,13 @@ from forge.core.types import ToolResult
 from forge.tools.interface import Tool, ToolContext
 
 DEFAULT_TIMEOUT_MS = 120_000
+
+
+def _read_only(command: str) -> bool:
+    from forge.policy.engine import is_read_only_command
+    from forge.policy.shell_ast import analyze
+    a = analyze(command)
+    return a.safe_to_judge and not a.write_targets and all(is_read_only_command(c) for c in a.commands)
 MAX_TIMEOUT_MS = 600_000
 
 
@@ -40,7 +47,12 @@ class BashTool(Tool):
             return self.ok(call_id, f"Started in background with bash_id={job}. "
                                     "Use BashOutput to read its output, KillShell to stop it.",
                            bash_id=job)
+        # Snapshot the working tree around commands that may change files, so /rewind can
+        # undo `sed -i`, code generators etc. Read-only commands skip it (it costs a git call).
+        snap = None if _read_only(command) else ctx.session.before_shell()
         res = await ctx.shell.run(command, timeout_s=args.get("timeout", DEFAULT_TIMEOUT_MS) / 1000)
+        if snap is not None:
+            ctx.session.after_shell(snap)
         body = res.stdout or "(no output)"
         tail = f"\n[exit code {res.exit_code}; cwd {res.cwd}]"
         if res.timed_out:

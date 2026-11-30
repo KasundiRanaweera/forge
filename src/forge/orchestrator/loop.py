@@ -13,6 +13,9 @@ Esc sets `cancel_event`:
   - during tools: the runtime stops the running tool (SIGINT for Bash) and returns an
     INTERRUPTED result for every call, so every tool_use still has a matching tool_result.
 The next `run()` call continues from the same, consistent history.
+
+Every message added to history is also written to the session log (FR-10), and before each
+model call the context engine may compact old turns (FR-08).
 """
 from __future__ import annotations
 
@@ -32,7 +35,8 @@ EmitFn = Callable[[dict[str, Any]], None]
 class AgentLoop:
     def __init__(self, provider: Provider, model: str, runtime: ToolRuntime,
                  system_prompt: Callable[[], str] | str, limits: Limits | None = None,
-                 emit: EmitFn | None = None, max_output_tokens: int = 8192) -> None:
+                 emit: EmitFn | None = None, max_output_tokens: int = 8192,
+                 context: Any = None) -> None:
         self.provider = provider
         self.model = model
         self.runtime = runtime
@@ -40,6 +44,9 @@ class AgentLoop:
         self.limits = limits or Limits()
         self.emit = emit or (lambda e: None)
         self.max_output_tokens = max_output_tokens
+        self.context = context    # context.engine.ContextEngine (optional in unit tests)
+        self.policy: Any = None   # set by app.build_loop (used by the CLI and subagents)
+        self.extra_cost: Callable[[], float] = lambda: 0.0  # subagent spend, counted in the cap
         self.history: list[Message] = []
         self.usage = Usage()
         self.turns = 0            # total over the session
@@ -57,16 +64,25 @@ class AgentLoop:
     def system_prompt(self) -> str:
         return self._system() if callable(self._system) else self._system
 
+    def _add(self, m: Message) -> None:
+        """Append to history AND to the durable session log, in that order of truth."""
+        self.history.append(m)
+        if self.session.recorder:
+            self.session.recorder.log_message(m)
+
     def interrupt(self) -> None:
         """Esc / Ctrl+C. Safe to call from any thread via loop.call_soon_threadsafe."""
         self.cancel_event.set()
 
     # ---- main loop -------------------------------------------------------------------------
-    async def run(self, user_message: str) -> RunResult:
-        self.cancel_event.clear()
+    async def run(self, user_message: str, reset_cancel: bool = True) -> RunResult:
+        if reset_cancel:  # subagents share the main Esc event and must not clear it
+            self.cancel_event.clear()
         self.session.stop_requested = ""
         self._run_start_turn = self.turns
-        self.history.append(Message("user", user_message))
+        if self.session.recorder:
+            self.session.recorder.new_turn(len(self.history))
+        self._add(Message("user", user_message))
         final_text = ""
         while True:
             stop = self._limit_reached()
@@ -74,6 +90,8 @@ class AgentLoop:
                 return self._result(False, stop, f"Stopped: {stop} limit reached.", final_text)
             self.turns += 1
             try:
+                if self.context:
+                    await self.context.maybe_compact(self)
                 text, calls, usage = await self._stream_turn()
             except asyncio.CancelledError:
                 return self._result(False, "interrupted", "Interrupted by user.", final_text)
@@ -84,17 +102,17 @@ class AgentLoop:
             if self.cancel_event.is_set():
                 # Esc during streaming: keep only the text the user already saw.
                 if text:
-                    self.history.append(Message("assistant", text + "\n[interrupted by user]"))
+                    self._add(Message("assistant", text + "\n[interrupted by user]"))
                 return self._result(False, "interrupted", "Interrupted by user.", final_text)
 
-            self.history.append(Message("assistant", text, tool_calls=calls))
+            self._add(Message("assistant", text, tool_calls=calls))
             final_text = text or final_text
             if not calls:
                 return self._result(True, "done", text, final_text)
 
             results = await self.runtime.dispatch(calls)
             for r in results:
-                self.history.append(Message("tool", tool_result=r))
+                self._add(Message("tool", tool_result=r))
             if self.cancel_event.is_set():
                 return self._result(False, "interrupted", "Interrupted by user.", final_text)
             if self.session.stop_requested:
@@ -151,7 +169,7 @@ class AgentLoop:
         if tokens >= self.limits.max_tokens:
             return "token"
         # Hard dollar cap: stop if the NEXT turn (estimated as the last one) would cross it.
-        if self.usage.cost_usd + self._last_turn_cost > self.limits.max_cost_usd:
+        if self.usage.cost_usd + self.extra_cost() + self._last_turn_cost > self.limits.max_cost_usd:
             return "budget"
         return ""
 

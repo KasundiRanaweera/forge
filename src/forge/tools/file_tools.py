@@ -106,6 +106,10 @@ class ReadTool(Tool):
         end = offset - 1 + len(chunk)
         if end < len(lines):
             body += f"\n[showing lines {offset}-{end} of {len(lines)}; use offset={end + 1} to continue]"
+        memory = getattr(ctx.session, "memory", None)
+        notes = memory.notes_for(path) if memory else ""   # subfolder FORGE.md, first time only
+        if notes:
+            body += f"\n\n{notes}"
         return self.ok(call_id, body)
 
 
@@ -131,8 +135,9 @@ class WriteTool(Tool):
             return ToolResult(call_id=call_id, ok=False, error=err)
         existed = path.exists()
         data = args["content"].encode("utf-8")
-        ctx.session.before_write(path)
+        token = ctx.session.before_write(path, data)   # checkpoint first (FR-10)
         atomic_write(path, data)
+        ctx.session.after_write(path, token)           # confirm checkpoint, update code index
         ctx.session.read_tracker.record(path, data)
         verb = "Updated" if existed else "Created"
         return self.ok(call_id, f"{verb} {path} ({args['content'].count(chr(10)) + 1} lines).",
@@ -218,8 +223,9 @@ class EditTool(Tool):
         if result is None:
             return self.fail(call_id, code, f"{path}: {detail}", EDIT_HINTS[code])
         data = result.encode("utf-8")
-        ctx.session.before_write(path)
+        token = ctx.session.before_write(path, data)   # checkpoint first (FR-10)
         atomic_write(path, data)
+        ctx.session.after_write(path, token)           # confirm checkpoint, update code index
         ctx.session.read_tracker.record(path, data)
         return self.ok(call_id, f"Edited {path}.\n{_snippet(result, new)}", changed_paths=[str(path)])
 
@@ -269,8 +275,9 @@ class MultiEditTool(Tool):
                                  EDIT_HINTS[code] + " Fix that edit and resend the whole list.")
             text = result
         data = text.encode("utf-8")
-        ctx.session.before_write(path)
+        token = ctx.session.before_write(path, data)   # checkpoint first (FR-10)
         atomic_write(path, data)
+        ctx.session.after_write(path, token)           # confirm checkpoint, update code index
         ctx.session.read_tracker.record(path, data)
         return self.ok(call_id, f"Applied {len(args['edits'])} edits to {path}.",
                        changed_paths=[str(path)])

@@ -7,8 +7,8 @@ Read this before the viva. Each step ends with likely examiner questions and sho
 |---|---|---|---|
 | 1 | Design docs + project skeleton | CP1 — Design & threat model | ✅ Done |
 | 2 | Agent loop, tools, permissions, plan mode (FR-01 → FR-05) | CP2 | ✅ Done |
-| 3 | Subagents, worktrees, context, memory, checkpoints (FR-06 → FR-10) | CP3 | ⏳ Next |
-| 4 | Hooks, MCP, self-verify, headless/CI, model routing (FR-11 → FR-15) + security | CP4 | ⬜ |
+| 3 | Subagents, worktrees, context, memory, checkpoints (FR-06 → FR-10) | CP3 | ✅ Done |
+| 4 | Hooks, MCP, self-verify, headless/CI, model routing (FR-11 → FR-15) + security | CP4 | ⏳ Next |
 | 5 | Tests/coverage, benchmarks, report, demo video | Final | ⬜ |
 
 ---
@@ -210,6 +210,176 @@ uv run forge                            # then type /plan, then a goal
 
 ---
 
-## Step 3 — (next) Subagents, worktrees, context, memory, checkpoints
+## Step 3 — Subagents, worktrees, context, memory, checkpoints (FR-06 → FR-10)
 
-*Filled in when Step 3 is done.*
+New tools this step: **Task** (start a subagent) and **CodeSearch** (ask the code index).
+That makes **15 tools**, which the brief asks for ("15+").
+
+### FR-10 · Checkpoints, /rewind, --resume — `state/`
+
+Think of this as a **flight recorder**. Three files:
+
+| File | Job |
+|---|---|
+| `session_store.py` | One log file per session: `.forge/sessions/<id>.jsonl`. Every message, file change, to-do update and mode change is one line. |
+| `checkpoints.py` | Stores old and new file contents as "blobs" named by their SHA-256 hash (same content = stored once). |
+| `recorder.py` | The one object everything else talks to. Also captures changes made by **Bash**. |
+
+**How one file edit is recorded (two-step, crash-proof):**
+1. *Before* writing: save old + new contents as blobs, write a `file_pending` line, `fsync`.
+2. Write the file (atomic rename, from Step 2).
+3. *After*: write a `file` line with the same id.
+
+If FORGE is killed between 1 and 3, `forge --resume` compares the file on disk with the two
+hashes: matches the new one → the edit happened, keep it; matches the old one → it never
+happened. **No edit is ever lost or half-done.**
+
+**Why `fsync`?** Without it the operating system may keep the line in memory for a while; a
+crash would lose it. `fsync` forces it onto the disk before we carry on.
+
+**Torn last line:** `kill -9` can stop FORGE in the middle of writing a line. When loading, a
+line that isn't valid JSON is simply skipped.
+
+**Bash changes:** Edit/Write know which file they change, but `sed -i` or a code generator run
+through Bash don't say. So before and after each Bash command that isn't read-only, FORGE takes
+a snapshot of the whole folder with git, using a **separate, private git index file**
+(your own staging area is never touched), and records every file that differs.
+
+**/rewind N:** puts every file changed in turn N or later back to how it was before turn N,
+and cuts the conversation back to the same point. After a rewind the model must Read files
+again before editing them (the stale-write guard is reset for restored files).
+
+**--resume:** reads the log back, settles half-finished writes, and repairs the conversation:
+if the model had asked for a tool and FORGE died before the answer, an `INTERRUPTED` answer is
+added so the conversation is valid again. Test: `test_kill_minus_9_then_resume_loses_no_edits`
+really starts FORGE in another process, `kill -9`s it in the middle of a command, and resumes.
+
+### FR-08 · Context engineering — `context/engine.py`
+
+Models can only read a limited amount of text (the *context window*, e.g. 200k tokens for
+Claude). Long sessions fill it up. Before every model call:
+
+1. **Quick estimate** (characters ÷ 4). If clearly fine, skip. Otherwise ask the provider for
+   the **exact** count: Anthropic's `count_tokens` API, or `tiktoken` for OpenAI. Each provider
+   counts with its own tokenizer, which is what "exactly per provider" means.
+2. If over **80%** (configurable `context.compactThreshold`), **compact**: replace old turns
+   with ONE summary message and keep the last 4 rounds word for word.
+
+**What the summary always keeps** (taken straight from FORGE's state, not from a model, so it
+can't be forgotten): the goal, every later user instruction, the approved plan, the to-do list,
+the files changed, and **unresolved errors** (an error is "resolved" if the same tool on the
+same file/command later succeeded). A cheap model adds a short "decisions and findings" part.
+If that model call fails, the facts alone are used.
+
+**Where the cut happens:** always just before an assistant message, so a tool call is never
+separated from its result (`safe_cut`).
+
+**Prompt caching (≥ 60% hits):** providers charge much less for prompt text that is identical
+to the last call. FORGE keeps the start of the prompt identical: system prompt → tools sorted
+by name → FORGE.md, then the summary, then new turns only get added at the end. Anthropic gets
+explicit cache markers; OpenAI caches matching starts automatically. `/cost` shows the hit rate.
+
+**Large outputs:** already done in Step 2: big tool outputs are cut to the start and end, and
+the full copy is saved to `.forge/outputs/` so the model can Read it if needed.
+
+### FR-09 · Memory & code index — `memory/`
+
+**FORGE.md** (`forgemd.py`): notes FORGE reads at the start of every session, from general to
+specific: `~/.forge/FORGE.md` (you, all projects) → `FORGE.md` (repo, shared) →
+`FORGE.local.md` (repo, private) → `src/FORGE.md` etc. A subfolder's notes are added the first
+time FORGE reads a file in that folder. `/remember use pathlib` adds a line to `FORGE.md`.
+
+**Code index** (`code_index.py`): tree-sitter reads every Python / JS / TS / Go file once and
+records (a) **definitions**: functions, classes, methods, interfaces, types; (b) **references**:
+every place a name is used. They are stored in Python dictionaries, so answering
+"where is `add` defined?" is a dictionary lookup: **0.01 ms** on 100k lines (target < 300 ms).
+`scripts/bench_index.py` proves it.
+
+**Incremental:** when FORGE edits a file, the index updates that one file at once. Files you
+change yourself are noticed before the next query (by modified time + size).
+
+**Embeddings** (`embeddings.py`): for "find code about *parsing config*", each symbol is turned
+into a list of 512 numbers (a vector) built from the words in its name (`loadConfigFile` →
+load, config, file) and small letter groups. Similar words → similar vectors → high score.
+This "hashing trick" needs no AI model, no internet and gives the same result every time
+(ADR-009).
+
+### FR-06 · Subagents — `orchestrator/subagents.py`
+
+The 6 subagents are the files in `.forge/agents/`. The main agent starts one with the **Task**
+tool. Each subagent:
+- starts with an **empty conversation** (isolated context): it only sees its task;
+- gets **only the tools in its file**; read-only ones (writes: false) run with plan-mode rules;
+- has its own shell and its own permission engine;
+- returns **only its final report** to the main agent.
+
+Several Task calls in one turn run **at the same time** (max 3 by default,
+`subagents.maxParallel`). Their spending counts toward the same budget cap.
+
+**CrewAI Flow** (`orchestrator/flow.py`): `forge --workflow "goal"` runs a fixed pipeline:
+explore → plan → *you approve* → implement (in parallel) → test → fix (repeat up to 3×) →
+review + security audit. CrewAI's `@start`, `@listen` and `@router` decide which step runs
+next; each step runs subagents through FORGE's own loop (ADR-010). This is how CrewAI is the
+"orchestration backbone" while the loop itself is our own code (ADR-002).
+
+### FR-07 · Parallel writers in git worktrees — `sandbox/worktrees.py`
+
+A **git worktree** is a second working folder for the same repo, on its own branch. When two
+Implementers edit at the same time:
+1. FORGE snapshots your folder as a commit (including uncommitted work, without touching your branch).
+2. Each Implementer works in its own worktree, made from that snapshot.
+3. When each finishes, FORGE commits its work and **merges** it into an "integration" worktree.
+4. **Conflict?** A resolver subagent combines both sides. If it can't (e.g. one sets tax to 10%,
+   the other to 20%), it's a **semantic conflict**: FORGE does not guess, shows an
+   "escalation" message and asks you.
+5. When the last one finishes, the combined result is applied to your folder in one go,
+   through the checkpoint system, so `/rewind` can undo it.
+6. Worktrees and branches are cleaned up.
+
+### How to check Step 3 yourself
+```powershell
+uv run pytest -q                                   # 206 tests
+uv run pytest -q tests/unit/orchestrator/test_subagents.py   # subagents + worktrees
+uv run python scripts/bench_index.py               # FR-09 speed on 100k lines
+uv run forge                                       # then try:
+#   /agents   /index   /context   /remember use pytest -q for tests
+#   ask for a change, then  /rewind  and  /rewind 1
+uv run forge --resume                              # continue the last session
+uv run forge --workflow "add a docstring to every function in src/app.py"
+```
+
+### Problems we hit and fixed
+- **`.forge/` in .gitignore broke git snapshots.** `git add -- ':(exclude).forge'` fails when
+  `.forge` is ignored. Fix: `git add -A`, then remove `.forge` from the private index.
+  FORGE now also writes `.forge/.gitignore` so runtime files are ignored but `agents/` and
+  `settings.json` can be committed.
+- **Windows line endings (CRLF) were lost on /rewind of Bash changes.** Git stores files with
+  LF internally; with `core.autocrlf` the file on disk has CRLF. We restored git's internal
+  copy. Fix: take the "after" bytes from disk, and the "before" bytes with
+  `git cat-file --filters`, which applies your line-ending settings. Test:
+  `test_bash_rewind_keeps_crlf_line_endings` (fails on the old code, passes now).
+- **Deadlock risk:** with more writers than parallel slots, a finished writer waiting for the
+  batch would keep its slot. Fix: wait *after* releasing the slot.
+- **CrewAI printed its own panels.** Fix: CrewAI's own "another app owns the screen" switch.
+- **Two FORGE processes clashed on the index cache temp file.** Fix: unique temp names.
+- **Semantic search was slow the first time (2.2 s)** because it embedded 18k symbols on
+  demand. Fix: embed during the background build, cache vectors per symbol.
+
+**Viva questions**
+- *How do you survive `kill -9` mid-edit?* Pending record + both blobs are fsynced before the
+  write; on resume, the disk hash tells us whether the write happened.
+- *What does compaction never lose?* Goal, user instructions, approved plan, to-dos, files
+  changed, unresolved errors: taken from state, not from a model.
+- *Why not let both implementers edit the same folder?* They'd overwrite each other; worktrees
+  isolate them and git merges their work.
+- *What is a semantic conflict?* Both changes are valid alone but contradict each other; only
+  the user can choose, so FORGE escalates instead of guessing.
+- *How can a subagent not leak the main conversation?* It's built with a new, empty history;
+  only its task text is sent.
+- *Where is CrewAI used?* `orchestrator/flow.py`: the pipeline's step order and routing.
+
+---
+
+## Step 4 — (next) Hooks, MCP, self-verification, headless/CI, model routing
+
+*Filled in when Step 4 is done.*

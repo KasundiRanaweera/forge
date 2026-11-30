@@ -10,6 +10,7 @@ from typing import Any
 
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
 
 from forge.interface.interface import PermissionReply
@@ -34,19 +35,34 @@ class TuiFrontend:
         if self._streaming:
             self.console.print()
             self._streaming = False
+        pad = "    " if e.get("agent") else ""        # subagent activity is indented
+        who = f"[dim]{e['agent']}:[/dim] " if e.get("agent") else ""
         if t == "tool_start":
-            self.console.print(f"[cyan]● {e['summary']}[/cyan]", markup=True, highlight=False)
+            self.console.print(f"{pad}{who}[cyan]● {escape(e['summary'])}[/cyan]", highlight=False)
         elif t == "tool_end":
             if e["ok"]:
-                self.console.print("  [green]✓[/green]")
+                self.console.print(f"{pad}  [green]✓[/green]")
             else:
-                self.console.print(f"  [red]✗ {e['error']}[/red]: {e['preview'][:200]}", markup=True)
+                self.console.print(f"{pad}  [red]✗ {e['error']}[/red]: {escape(e['preview'][:200])}")
+        elif t == "subagent_start":
+            self.console.print(f"[blue]▶ subagent {e['agent']}[/blue] {escape(e.get('description', ''))}")
+        elif t == "subagent_end":
+            ok = "[green]done[/green]" if e["success"] else "[yellow]stopped[/yellow]"
+            self.console.print(f"[blue]■ subagent {e['agent']}[/blue] {ok} · ${e['cost_usd']:.4f}")
+        elif t == "escalation":
+            self.console.print(Panel(escape(e["message"]), title="Merge conflict needs you",
+                                     border_style="red", expand=False))
+        elif t == "compacted":
+            self.console.print(f"[dim]context compacted: {e['messages_before']} → "
+                               f"{e['messages_after']} messages[/dim]")
+        elif t == "workflow":
+            self.console.print(f"[bold magenta]── {e['step']} ──[/bold magenta]")
         elif t == "todos":
             self.render_todos(e["todos"])
         elif t == "mode":
             self.console.print(f"[magenta]mode → {e['mode']}[/magenta]")
-        elif t == "usage":
-            pass  # shown by /cost and at the end of each run
+        elif t in ("usage", "context"):
+            pass  # shown by /cost and /context
         elif t == "error":
             self.console.print(f"[red]error: {e['message']}[/red]")
         elif t == "done":

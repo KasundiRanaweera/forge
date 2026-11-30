@@ -66,6 +66,9 @@ class PlanController:
             self.approved_plan = final
             self.policy.set_mode(self.after_approval)
             self.session.emit({"type": "mode", "mode": self.after_approval.value})
+            if getattr(self.session, "recorder", None):
+                self.session.recorder.log({"type": "mode", "mode": self.after_approval.value})
+                self.session.recorder.log({"type": "plan", "plan": final})
             todos = plan_to_todos(final)
             if todos:
                 todos[0]["status"] = "in_progress"

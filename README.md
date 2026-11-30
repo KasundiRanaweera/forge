@@ -7,7 +7,8 @@ it explores, plans, edits, runs commands, verifies its work and reports back wit
 uv sync
 uv run forge "add input validation to the signup endpoint and keep tests green"
 uv run forge -p "fix the failing test in tests/test_auth.py" --output-format stream-json
-uv run forge --resume
+uv run forge --resume                       # continue the last session (even after a crash)
+uv run forge --workflow "rename add to plus"  # fixed multi-agent pipeline (CrewAI Flow)
 ```
 
 ## Docs

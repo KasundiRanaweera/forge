@@ -28,6 +28,10 @@ class ReadTracker:
         """Call after a successful Read and after our own successful write."""
         self._hashes[self._key(path)] = sha256(data)
 
+    def forget(self, path: Path) -> None:
+        """After /rewind restores a file, the model must Read it again before editing."""
+        self._hashes.pop(self._key(path), None)
+
     def has_read(self, path: Path) -> bool:
         return self._key(path) in self._hashes
 
