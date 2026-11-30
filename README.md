@@ -10,6 +10,13 @@ uv run forge -p "fix the failing test in tests/test_auth.py" --output-format str
 uv run forge --resume
 ```
 
+## Docs
+
+- **[docs/STEPS.md](docs/STEPS.md)**: step-by-step study notes (what was built, how, how to check)
+- [docs/architecture.md](docs/architecture.md): 8-layer architecture and FR traceability
+- [docs/adr/](docs/adr/): architecture decision records
+- [docs/threat-model.md](docs/threat-model.md): STRIDE threat model
+
 ## Layout
 
 | Path | Layer |
