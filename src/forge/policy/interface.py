@@ -11,7 +11,7 @@ Scope = Literal["user", "project", "local"]
 
 @dataclass(frozen=True)
 class Rule:
-    """e.g. Rule("deny", "Bash", "git push:*", "project") or Rule("allow", "Edit", "src/**", "local")."""
+    """e.g. Rule(DENY, "Bash", "git push:*", "project") or Rule(ALLOW, "Edit", "src/**", "local")."""
     decision: Decision
     tool: str
     pattern: str | None
@@ -25,13 +25,17 @@ class Verdict:
     matched_rule: Rule | None = None
 
 
-class PolicyEngine(Protocol):
+class Policy(Protocol):
     mode: PermissionMode
 
     def check(self, tool: str, args: dict[str, Any]) -> Verdict:
         """Deny always wins. Bash commands are split via shell AST; every sub-command is judged."""
 
+    def set_mode(self, mode: PermissionMode) -> None: ...
+
+    def allow_for_session(self, tool: str, args: dict[str, Any]) -> None: ...
+
 
 class HookRunner(Protocol):
-    def fire(self, event: str, payload: dict[str, Any]) -> tuple[bool, str]:
+    async def fire(self, event: str, payload: dict[str, Any]) -> tuple[bool, str]:
         """Run configured hooks with JSON on stdin. Returns (blocked, feedback). Exit 2 = block."""

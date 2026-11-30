@@ -1,0 +1,88 @@
+"""End-to-end through the real `forge` entry point, with the model replaced by a script."""
+import json
+
+import pytest
+
+from forge import cli
+from forge.interface.interface import ExitCode
+from forge.llm.fake import ScriptedProvider, Turn
+
+
+@pytest.fixture
+def scripted(monkeypatch):
+    def install(turns):
+        p = ScriptedProvider(turns)
+        monkeypatch.setattr("forge.orchestrator.app.make_provider", lambda spec: (p, "claude-sonnet-4-5"))
+        return p
+    return install
+
+
+def test_headless_stream_json_success(ws, monkeypatch, capsys, scripted):
+    monkeypatch.chdir(ws)
+    scripted([Turn("", [("Read", {"file_path": "README.md"})]), Turn("README says hello.")])
+    code = cli.main(["-p", "what does the readme say", "--output-format", "stream-json"])
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert code == ExitCode.SUCCESS
+    assert [e["type"] for e in events][-1] == "result" and events[-1]["success"]
+    assert any(e["type"] == "tool_end" and e["ok"] for e in events)
+
+
+def test_headless_denies_instead_of_asking(ws, monkeypatch, capsys, scripted):
+    monkeypatch.chdir(ws)
+    scripted([Turn("", [("Bash", {"command": "npm publish"})]), Turn("I could not publish.")])
+    code = cli.main(["-p", "publish", "--output-format", "json", "--permission-mode", "ask"])
+    out = json.loads(capsys.readouterr().out)
+    assert out["permission_denials"] and code == ExitCode.SUCCESS  # model finished its turn
+
+
+def test_headless_budget_exit_code(ws, monkeypatch, capsys, scripted):
+    monkeypatch.chdir(ws)
+    scripted([Turn("", [("LS", {})])] * 5)
+    assert cli.main(["-p", "x", "--max-turns", "2", "--output-format", "json"]) == ExitCode.BUDGET_EXCEEDED
+
+
+def test_missing_api_key_is_a_clean_usage_error(ws, monkeypatch, capsys):
+    monkeypatch.chdir(ws)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("FORGE_MODEL", raising=False)
+    assert cli.main(["-p", "x"]) == ExitCode.USAGE_ERROR
+    assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
+
+
+def test_unknown_provider(ws, monkeypatch, capsys):
+    monkeypatch.chdir(ws)
+    assert cli.main(["-p", "x", "--model", "acme:big"]) == ExitCode.USAGE_ERROR
+
+
+def test_slash_commands():
+    class FE:
+        def __init__(self):
+            import io
+
+            from rich.console import Console
+            self.buf = io.StringIO()
+            self.console = Console(file=self.buf)
+            self.events = []
+
+        def emit(self, e):
+            self.events.append(e)
+
+        def render_todos(self, t):
+            self.console.print(str(t))
+
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from forge.core.types import PermissionMode, Usage
+    from forge.policy.engine import PolicyEngine
+    agent = SimpleNamespace(policy=PolicyEngine(PermissionMode.ASK, [], Path(".")),
+                            session=SimpleNamespace(todos=[]), loop=SimpleNamespace(usage=Usage()))
+    fe = FE()
+    assert cli.handle_slash("/exit", agent, fe) == "exit"
+    cli.handle_slash("/plan", agent, fe)
+    assert agent.policy.mode == PermissionMode.PLAN
+    cli.handle_slash("/mode bypass", agent, fe)  # refused outside a container
+    assert agent.policy.mode == PermissionMode.PLAN
+    for c in ("/help", "/todos", "/cost", "/nope"):
+        cli.handle_slash(c, agent, fe)
+    assert "unknown command" in fe.buf.getvalue()

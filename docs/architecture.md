@@ -54,17 +54,21 @@ main runtime flows, and how each functional requirement maps to a layer.
 |---|---|---|---|---|
 | L1 Interface | `forge.interface` | `Frontend`, `ExitCode` | TUI rendering at ≥30 fps, headless stream-json, plan review UI, permission prompts, slash commands | FR-05, FR-14, FR-16 |
 | L2 Orchestrator | `forge.orchestrator` | `AgentLoop`, `SubagentScheduler` | model→tool→observation loop, limits, Esc interrupt, plan mode flow, subagents, merge of parallel writers, self-verification | FR-01, FR-05, FR-06, FR-07, FR-13 |
-| (support) LLM | `forge.llm` | `Provider`, `ModelRouter` | Anthropic + OpenAI adapters, per-role model choice, retry with jittered backoff, failover | FR-15 |
+| (support) LLM | `forge.llm` | `Provider`, `ModelRouter` | Anthropic + OpenAI adapters, per-role model choice, retry with jittered backoff, failover | FR-15 | planned |
 | L3 Tool Runtime | `forge.tools` | `Tool`, `ToolRegistry` | 15+ typed tools with JSON Schema, parallel dispatch of concurrency-safe tools, cancellation, structured errors, stale-write guard, MCP client/server | FR-02, FR-03, FR-12 |
 | L4 Policy Engine | `forge.policy` | `PolicyEngine`, `HookRunner` | 4 modes, allow/ask/deny rules across user/project/local scopes, shell AST checks, hook events, secret redaction | FR-04, FR-11 |
-| L5 Context Engine | `forge.context` | `TokenCounter`, `Compactor`, `PromptBuilder` | exact token counts, 80% auto-compaction, output truncation with retrievable full copy, prompt ordering for ≥60% cache hits | FR-08 |
-| L6 Memory & Index | `forge.memory` | `ProjectMemory`, `CodeIndex` | FORGE.md hierarchy, `/remember`, tree-sitter symbol graph, embedding search, incremental updates | FR-09 |
+| L5 Context Engine | `forge.context` | `TokenCounter`, `Compactor`, `PromptBuilder` | exact token counts, 80% auto-compaction, output truncation with retrievable full copy, prompt ordering for ≥60% cache hits | FR-08 | planned |
+| L6 Memory & Index | `forge.memory` | `ProjectMemory`, `CodeIndex` | FORGE.md hierarchy, `/remember`, tree-sitter symbol graph, embedding search, incremental updates | FR-09 | planned |
 | L7 Sandbox | `forge.sandbox` | `Sandbox`, `PersistentShell`, `WorktreeManager` | rootless container, persistent shell keeping cwd/env, background jobs, worktrees, network allowlist | FR-02, FR-07, NFR-Security |
 | L8 State & Telemetry | `forge.state` | `CheckpointStore`, `SessionStore`, `CostMeter` | per-change snapshots, `/rewind`, `--resume` after kill -9, OTel spans, JSONL transcript, `/cost`, dashboard | FR-10, FR-15, FR-17 |
 
 ## 4. Key runtime flows
 
 ### 4.1 One turn of the agent loop (FR-01)
+
+Tools in this step (13): Read, Write, Edit, MultiEdit, LS, Glob, Grep, Bash, BashOutput,
+KillShell, WebFetch, TodoWrite, ExitPlanMode. Step 3 adds Task (subagents) and CodeSearch;
+Step 4 adds MCP tools.
 
 1. `PromptBuilder` assembles: static system prompt + tool schemas (cache breakpoint) → FORGE.md
    memory (cache breakpoint) → compacted summary → recent turns.
@@ -128,25 +132,25 @@ end of turn N and truncates the conversation to the same point.
 
 ## 6. Requirement traceability
 
-| FR | Layer(s) | Planned module |
-|---|---|---|
-| FR-01 Agent loop | L2 | `orchestrator/loop.py` |
-| FR-02 Core toolset | L3, L7 | `tools/{read,write,edit,multiedit,glob,grep,bash,webfetch,todo}.py` |
-| FR-03 Stale-write | L3 | `tools/read_tracker.py` |
-| FR-04 Permissions | L4 | `policy/{engine,rules,shell_ast}.py` |
-| FR-05 Plan mode | L1, L2 | `orchestrator/plan.py`, `interface/tui.py` |
-| FR-06 Subagents | L2 | `orchestrator/subagents.py`, `.forge/agents/` |
-| FR-07 Parallel writers | L2, L7 | `sandbox/worktrees.py`, `orchestrator/merge.py` |
-| FR-08 Context | L5 | `context/{tokens,compactor,prompt}.py` |
-| FR-09 Memory & index | L6 | `memory/{forgemd,symbols,embeddings}.py` |
-| FR-10 Checkpoints | L8 | `state/{checkpoints,session}.py` |
-| FR-11 Hooks | L4 | `policy/hooks.py` |
-| FR-12 MCP | L3 | `tools/mcp_client.py`, `interface/mcp_server.py` |
-| FR-13 Self-verify | L2 | `orchestrator/verify.py` |
-| FR-14 Headless/CI | L1 | `interface/headless.py`, `.github/workflows/forge-review.yml` |
-| FR-15 Routing | llm, L8 | `llm/{anthropic,openai,router}.py`, `state/cost.py` |
-| FR-16 Extensibility | L1, L5 | `interface/commands.py`, `context/skills.py` |
-| FR-17 Observability | L8 | `state/telemetry.py`, `interface/dashboard.py` |
+| FR | Layer(s) | Module | Status |
+|---|---|---|---|
+| FR-01 Agent loop | L2 | `orchestrator/loop.py`, `tools/runtime.py` (parallel dispatch, cancel), `interface/keys.py` (Esc) | ✅ Step 2 |
+| FR-02 Core toolset | L3, L7 | `tools/{file_tools,search_tools,shell_tools,misc_tools}.py`, `sandbox/shell.py` | ✅ Step 2 |
+| FR-03 Stale-write | L3 | `tools/read_tracker.py` | ✅ Step 2 |
+| FR-04 Permissions | L4 | `policy/{engine,rules,shell_ast}.py` | ✅ Step 2 |
+| FR-05 Plan mode | L1, L2 | `orchestrator/plan.py`, `interface/tui.py` | ✅ Step 2 |
+| FR-06 Subagents | L2 | `orchestrator/subagents.py`, `.forge/agents/` | planned |
+| FR-07 Parallel writers | L2, L7 | `sandbox/worktrees.py`, `orchestrator/merge.py` | planned |
+| FR-08 Context | L5 | `context/{tokens,compactor,prompt}.py` | planned |
+| FR-09 Memory & index | L6 | `memory/{forgemd,symbols,embeddings}.py` | planned |
+| FR-10 Checkpoints | L8 | `state/{checkpoints,session}.py` | planned |
+| FR-11 Hooks | L4 | `policy/hooks.py` | planned |
+| FR-12 MCP | L3 | `tools/mcp_client.py`, `interface/mcp_server.py` | planned |
+| FR-13 Self-verify | L2 | `orchestrator/verify.py` | planned |
+| FR-14 Headless/CI | L1 | `interface/headless.py`, `.github/workflows/forge-review.yml` | partial: -p, stream-json, exit codes (Step 2); Action + git (Step 4) |
+| FR-15 Routing | llm, L8 | `llm/{anthropic_provider,openai_provider,prices}.py`, `llm/router.py` | partial: 2 providers, cost, hard cap (Step 2); retry/failover, /cost per role (Step 4) |
+| FR-16 Extensibility | L1, L5 | `interface/commands.py`, `context/skills.py` | planned |
+| FR-17 Observability | L8 | `state/telemetry.py`, `interface/dashboard.py` | planned |
 
 ## 7. ADR index
 

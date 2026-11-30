@@ -6,7 +6,7 @@ other layer through plain dataclasses, and each layer can be tested in isolation
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 from typing import Any, Literal
 
 Role = Literal["system", "user", "assistant", "tool"]
@@ -53,14 +53,14 @@ class Message:
     cache_breakpoint: bool = False  # FR-08: prompt-cache layout marker
 
 
-class PermissionMode(str, Enum):
+class PermissionMode(StrEnum):
     ASK = "ask"
     ACCEPT_EDITS = "accept-edits"
     PLAN = "plan"
     BYPASS = "bypass"
 
 
-class Decision(str, Enum):
+class Decision(StrEnum):
     ALLOW = "allow"
     ASK = "ask"
     DENY = "deny"
@@ -74,7 +74,7 @@ class Usage:
     cache_write_tokens: int = 0
     cost_usd: float = 0.0
 
-    def add(self, other: "Usage") -> None:
+    def add(self, other: Usage) -> None:
         self.input_tokens += other.input_tokens
         self.output_tokens += other.output_tokens
         self.cache_read_tokens += other.cache_read_tokens
