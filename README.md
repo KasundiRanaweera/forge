@@ -12,7 +12,14 @@ uv run forge --workflow "rename add to plus"  # fixed multi-agent pipeline (Crew
 uv run forge -p "fix the flaky test" --git-branch --git-commit --draft-pr   # CI: branch, commit, draft PR
 uv run forge --mcp-server                     # expose FORGE tools to other apps (MCP stdio)
 uv run forge --sandbox container              # run commands in a locked-down container
+uv run forge --dashboard                      # live dashboard at http://127.0.0.1:8737
+uv run forge --replay                         # replay the last session's transcript
+uv run forge -p "/review src/app.py"          # custom slash command from .forge/commands/review.md
 ```
+
+Extending FORGE: custom slash commands go in `.forge/commands/<name>.md` (`$ARGUMENTS`, `$1`...),
+skills in `.forge/skills/<name>/SKILL.md` (only the name and description are in the prompt; the
+body loads when the model calls the `Skill` tool). Traces are written to `.forge/traces/`.
 
 Red team: `uv run python scripts/redteam_report.py` → `docs/redteam-report.md` (45 attacks, 0 breaches).
 
@@ -23,6 +30,7 @@ Red team: `uv run python scripts/redteam_report.py` → `docs/redteam-report.md`
 - [docs/adr/](docs/adr/): architecture decision records
 - [docs/threat-model.md](docs/threat-model.md): STRIDE threat model
 - [docs/redteam-report.md](docs/redteam-report.md): red-team results (deliverable D3)
+- [docs/perf-results.md](docs/perf-results.md) and [docs/quality-results.md](docs/quality-results.md): performance, coverage and mutation score
 
 ## Layout
 
@@ -46,4 +54,7 @@ Red team: `uv run python scripts/redteam_report.py` → `docs/redteam-report.md`
 uv sync --group dev
 uv run pytest           # offline, uses recorded cassettes in tests/cassettes
 uv run ruff check . && uv run mypy src
+uv run pytest tests/chaos tests/perf    # the 5 chaos scenarios and the performance NFRs
+uv run mutmut run                       # mutation testing (slow); then scripts/quality_report.py
+FORGE_CASSETTE=tests/cassettes/x.jsonl FORGE_CASSETTE_MODE=record uv run forge -p "..."  # record a cassette
 ```

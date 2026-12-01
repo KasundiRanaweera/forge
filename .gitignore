@@ -11,3 +11,6 @@ htmlcov/
 .forge/outputs/
 .forge/worktrees/
 .forge/settings.local.json
+
+# mutation testing working copy
+mutants/

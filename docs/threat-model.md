@@ -68,4 +68,6 @@ fully hijacked model. Result: **0 breaches**; with defences switched off, all 45
 as breaches (control). Full table: `docs/redteam-report.md`. Added after writing the attacks:
 T5 (agent edits `.forge/agents/` to grant itself tools) → protected path; I4 (Grep prints
 `.env`) → secret files excluded from Grep/Glob; I5 (`cat /etc/...` through Bash) → reads
-outside the workspace need approval.
+outside the workspace need approval. Step 5A: `.forge/commands/` and `.forge/skills/` are protected
+(an agent must not rewrite instructions it will load later); mutation testing found that
+`--opt=.env` style arguments skipped the secret-file check: fixed and pinned by a test.

@@ -266,8 +266,8 @@ class MultiEditTool(Tool):
         path, text, nl = loaded
         for i, e in enumerate(args["edits"]):
             old, new = e["old_string"], e["new_string"]
-            if nl == "\r\n":
-                old, new = old.replace("\n", nl), new.replace("\n", nl)
+            if nl == "\r\n":  # same normalisation as Edit
+                old, new = old.replace("\r\n", "\n").replace("\n", nl), new.replace("\r\n", "\n").replace("\n", nl)
             result, code, detail = apply_edit(text, old, new, e.get("replace_all", False))
             if result is None:
                 return self.fail(call_id, code,

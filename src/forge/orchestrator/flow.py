@@ -23,8 +23,9 @@ from typing import Any
 from pydantic import BaseModel, PrivateAttr
 
 # CrewAI must not print its own panels (FORGE owns the screen) or phone home.
-for _k, _v in {"CREWAI_DISABLE_TELEMETRY": "true", "OTEL_SDK_DISABLED": "true",
-               "CREWAI_TRACING_ENABLED": "false", "CREWAI_DISABLE_VERSION_CHECK": "true"}.items():
+# NOT OTEL_SDK_DISABLED: that would switch off FORGE's own OpenTelemetry tracing too (FR-17).
+for _k, _v in {"CREWAI_DISABLE_TELEMETRY": "true", "CREWAI_TRACING_ENABLED": "false",
+               "CREWAI_DISABLE_VERSION_CHECK": "true"}.items():
     os.environ.setdefault(_k, _v)
 
 from crewai.flow.flow import Flow, listen, or_, router, start  # noqa: E402

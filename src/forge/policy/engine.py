@@ -47,8 +47,9 @@ SECRET_PATTERNS = pathspec.PathSpec.from_lines("gitignore", [
 PROTECTED_WRITE = pathspec.PathSpec.from_lines("gitignore", [
     ".forge/settings.json", ".forge/settings.local.json", ".forge/hooks/", ".git/",
     ".forge/agents/", ".forge/commands/",   # an agent must not grant itself tools or commands
+    ".forge/skills/",                       # ... or rewrite the instructions it will load later
 ])
-NO_PATH_TOOLS = {"TodoWrite", "ExitPlanMode", "BashOutput"}
+NO_PATH_TOOLS = {"TodoWrite", "ExitPlanMode", "BashOutput", "Skill"}
 
 # Commands that only read. Allowed without asking (and in plan mode) unless a rule says otherwise.
 READ_ONLY_CMDS = {
@@ -305,9 +306,14 @@ class PolicyEngine:
     def _secret_arg(self, c: SimpleCommand) -> str:
         """Any argument naming a secrets file (cat .env, cp id_rsa x, grep KEY .env ...)."""
         for arg in c.argv[1:]:
-            if DYNAMIC in arg or not arg or arg.startswith("-"):
+            if DYNAMIC in arg or not arg:
                 continue
-            value = arg.split("=", 1)[1] if arg.startswith("--") and "=" in arg else arg
+            if arg.startswith("--") and "=" in arg:
+                value = arg.split("=", 1)[1]  # --file=.env
+            elif arg.startswith("-"):
+                continue
+            else:
+                value = arg
             value = value.lstrip("@")  # curl -d @.env / --data-binary @file
             try:
                 if self._is_secret(resolve(self.root, value)):

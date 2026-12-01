@@ -73,4 +73,5 @@ def exit_code_for(r: RunResult, had_denials: bool) -> ExitCode:
         "budget": ExitCode.BUDGET_EXCEEDED, "turn": ExitCode.BUDGET_EXCEEDED,
         "token": ExitCode.BUDGET_EXCEEDED, "interrupted": ExitCode.INTERRUPTED,
         "provider_error": ExitCode.PROVIDER_ERROR, "verification_failed": ExitCode.VERIFICATION_FAILED,
+        "disk_full": ExitCode.VERIFICATION_FAILED,
     }.get(r.stop_reason, ExitCode.PERMISSION_DENIED if had_denials else ExitCode.VERIFICATION_FAILED)

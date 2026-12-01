@@ -33,6 +33,7 @@ from forge.core.types import Limits, Message, ToolCall, Usage
 from forge.llm.interface import Provider, ProviderError
 from forge.llm.prices import cost
 from forge.orchestrator.interface import RunResult
+from forge.state.telemetry import set_attrs, span
 from forge.tools.runtime import ToolRuntime
 
 EmitFn = Callable[[dict[str, Any]], None]
@@ -62,6 +63,7 @@ class AgentLoop:
         self.history: list[Message] = []
         self.usage = Usage()
         self.cost_by_model: dict[str, float] = {}  # for /cost
+        self.agent_name = "main"  # set to the subagent's name for subagents (telemetry)
         self.turns = 0            # total over the session
         self._run_start_turn = 0  # max_turns applies per run (per user message)
         self._last_turn_cost = 0.0
@@ -81,10 +83,18 @@ class AgentLoop:
         self._changed = True
 
     def _add(self, m: Message) -> None:
-        """Append to history AND to the durable session log, in that order of truth."""
+        """Append to history AND to the durable session log.
+
+        If the log cannot be written (disk full), FORGE must not carry on changing files without
+        a record it could recover from, so the run is stopped after this step (chaos: disk full)."""
         self.history.append(m)
         if self.session.recorder:
-            self.session.recorder.log_message(m)
+            try:
+                self.session.recorder.log_message(m)
+            except OSError as e:
+                if not self.session.stop_requested:
+                    self.emit({"type": "error", "message": f"cannot write the session log ({e}); stopping safely"})
+                self.session.stop_requested = "disk_full"
 
     def interrupt(self) -> None:
         """Esc / Ctrl+C. Safe to call from any thread via loop.call_soon_threadsafe."""
@@ -92,6 +102,14 @@ class AgentLoop:
 
     # ---- main loop -------------------------------------------------------------------------
     async def run(self, user_message: str, reset_cancel: bool = True) -> RunResult:
+        """One user message, as one `forge.run` span (FR-17); see the module docstring."""
+        with span("forge.run", agent=self.agent_name, goal=user_message[:200]) as s:
+            r = await self._run(user_message, reset_cancel)
+            set_attrs(s, success=r.success, stop_reason=r.stop_reason, cost_usd=round(r.usage.cost_usd, 6),
+                      turns=self.turns - self._run_start_turn)
+            return r
+
+    async def _run(self, user_message: str, reset_cancel: bool) -> RunResult:
         if reset_cancel:  # subagents share the main Esc event and must not clear it
             self.cancel_event.clear()
         self.session.stop_requested = ""
@@ -114,59 +132,68 @@ class AgentLoop:
             if stop:
                 return self._result(False, stop, f"Stopped: {stop} limit reached.", final_text)
             self.turns += 1
-            try:
-                if self.context:
-                    await self.context.maybe_compact(self)
-                text, calls, usage, answered_by = await self._stream_turn()
-            except asyncio.CancelledError:
-                return self._result(False, "interrupted", "Interrupted by user.", final_text)
-            except ProviderError as e:
-                self.emit({"type": "error", "message": str(e)})
-                return self._result(False, "provider_error", f"Model provider error: {e}", final_text)
-            self._account(usage, answered_by)
-            if self.cancel_event.is_set():
-                # Esc during streaming: keep only the text the user already saw.
-                if text:
-                    self._add(Message("assistant", text + "\n[interrupted by user]"))
-                return self._result(False, "interrupted", "Interrupted by user.", final_text)
+            with span("forge.turn", agent=self.agent_name, turn=self.turns, model=self.model) as ts:
+                try:
+                    if self.context:
+                        await self.context.maybe_compact(self)
+                    text, calls, usage, answered_by = await self._stream_turn()
+                except asyncio.CancelledError:
+                    return self._result(False, "interrupted", "Interrupted by user.", final_text)
+                except ProviderError as e:
+                    self.emit({"type": "error", "message": str(e)})
+                    return self._result(False, "provider_error", f"Model provider error: {e}", final_text)
+                self._account(usage, answered_by)
+                set_attrs(ts, model=answered_by, input_tokens=usage.input_tokens, output_tokens=usage.output_tokens,
+                          cache_read_tokens=usage.cache_read_tokens, cost_usd=round(usage.cost_usd, 6),
+                          tool_calls=len(calls))
+                if self.cancel_event.is_set():
+                    # Esc during streaming: keep only the text the user already saw.
+                    if text:
+                        self._add(Message("assistant", text + "\n[interrupted by user]"))
+                    return self._result(False, "interrupted", "Interrupted by user.", final_text)
 
-            self._add(Message("assistant", text, tool_calls=calls))
-            final_text = text or final_text
-            if not calls:
-                # ---- self-verification (FR-13) ----
-                report = None
-                if self.verifier and self._changed and self.verifier.commands:
-                    report = await self.verifier.run(self.runtime)
-                    self.last_verification = report
-                    self.emit({"type": "verification", "passed": report.passed,
-                               "markdown": report.markdown()})
-                    if not report.passed and report.ran_anything:
-                        if verify_rounds < self.verifier.max_rounds and not self.cancel_event.is_set():
-                            verify_rounds += 1
-                            self._add(Message("user", self.verifier.feedback(report)))
+                self._add(Message("assistant", text, tool_calls=calls))
+                final_text = text or final_text
+                if self.session.stop_requested == "disk_full":
+                    # don't run tools we can't record; answer each call so history stays valid
+                    for c in calls:
+                        self.history.append(Message("tool", tool_result=self.runtime._interrupted(c.id)))
+                    return self._result(False, "disk_full", "Stopped: the disk is full.", final_text)
+                if not calls:
+                    # ---- self-verification (FR-13) ----
+                    report = None
+                    if self.verifier and self._changed and self.verifier.commands:
+                        report = await self.verifier.run(self.runtime)
+                        self.last_verification = report
+                        self.emit({"type": "verification", "passed": report.passed,
+                                   "markdown": report.markdown()})
+                        if not report.passed and report.ran_anything:
+                            if verify_rounds < self.verifier.max_rounds and not self.cancel_event.is_set():
+                                verify_rounds += 1
+                                self._add(Message("user", self.verifier.feedback(report)))
+                                continue
+                            return self._result(False, "verification_failed",
+                                                f"{text}\n\n## Verification (still failing)\n{report.markdown()}",
+                                                final_text, report.evidence())
+                    # ---- Stop hook (FR-11) ----
+                    if self.hooks and stop_rounds < self.max_stop_hook_rounds:
+                        hr = await self.hooks.run("Stop", {"last_message": text})
+                        if hr.blocked:
+                            stop_rounds += 1
+                            self._add(Message("user", f"[Stop hook] You are not done yet: {hr.feedback}"))
                             continue
-                        return self._result(False, "verification_failed",
-                                            f"{text}\n\n## Verification (still failing)\n{report.markdown()}",
-                                            final_text, report.evidence())
-                # ---- Stop hook (FR-11) ----
-                if self.hooks and stop_rounds < self.max_stop_hook_rounds:
-                    hr = await self.hooks.run("Stop", {"last_message": text})
-                    if hr.blocked:
-                        stop_rounds += 1
-                        self._add(Message("user", f"[Stop hook] You are not done yet: {hr.feedback}"))
-                        continue
-                summary = text + (f"\n\n## Verification\n{report.markdown()}" if report else "")
-                return self._result(True, "done", summary, final_text,
-                                    report.evidence() if report else [])
+                    summary = text + (f"\n\n## Verification\n{report.markdown()}" if report else "")
+                    return self._result(True, "done", summary, final_text,
+                                        report.evidence() if report else [])
 
-            results = await self.runtime.dispatch(calls)
-            for r in results:
-                self._add(Message("tool", tool_result=r))
-            if self.cancel_event.is_set():
-                return self._result(False, "interrupted", "Interrupted by user.", final_text)
-            if self.session.stop_requested:
-                return self._result(False, self.session.stop_requested,
-                                    "Stopped: " + self.session.stop_requested.replace("_", " "), final_text)
+                results = await self.runtime.dispatch(calls)
+                for r in results:
+                    self._add(Message("tool", tool_result=r))
+                if self.cancel_event.is_set():
+                    return self._result(False, "interrupted", "Interrupted by user.", final_text)
+                if self.session.stop_requested:
+                    return self._result(False, self.session.stop_requested,
+                                        "Stopped: " + self.session.stop_requested.replace("_", " "), final_text)
 
     async def _stream_turn(self) -> tuple[str, list[ToolCall], Usage, str]:
         """Stream one assistant turn; raise CancelledError if Esc arrives first."""

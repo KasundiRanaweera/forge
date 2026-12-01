@@ -64,6 +64,20 @@ async def test_non_retryable_error_fails_over_immediately():
     assert (await collect(r))[-1].model == "b" and bad.calls == 1
 
 
+async def test_circuit_breaker_skips_a_dead_provider_then_retries_it_later():
+    t = [0.0]
+    bad = Flaky([], fails=99, error=ProviderError("down", 503, True), name="a")
+    good = ScriptedProvider([Turn("1"), Turn("2"), Turn("3")])
+    r = RoutedProvider([(bad, "a"), (good, "b")], sleep=lambda s: _rec([], s), clock=lambda: t[0])
+    await collect(r)
+    assert bad.calls == MAX_ATTEMPTS
+    await collect(r)
+    assert bad.calls == MAX_ATTEMPTS        # skipped while cooling down
+    t[0] = 61.0
+    await collect(r)
+    assert bad.calls == 2 * MAX_ATTEMPTS    # tried again after the cooldown
+
+
 async def test_all_fail_raises_last_error():
     bad = Flaky([], fails=99, error=ProviderError("down", 503, True))
     with pytest.raises(ProviderError):

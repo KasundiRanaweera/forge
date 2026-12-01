@@ -45,10 +45,11 @@ def environment(root: Path) -> str:
             f"{platform.release()}\n- Shell: bash (persistent; cwd and exports carry over)\n")
 
 
-def build_system_prompt(root: Path, plan_mode: bool, project_memory: str = "") -> str:
-    parts = [BASE, environment(root)]
-    if plan_mode:
-        parts.append(PLAN_MODE)
+def build_system_prompt(root: Path, plan_mode: bool, project_memory: str = "", skills: str = "") -> str:
+    # Order matters for prompt caching: the parts that never change come first.
+    parts = [BASE, environment(root), skills]
     if project_memory:
         parts.append(f"\n# Project memory (FORGE.md)\n{project_memory}\n")
+    if plan_mode:
+        parts.append(PLAN_MODE)
     return "".join(parts)

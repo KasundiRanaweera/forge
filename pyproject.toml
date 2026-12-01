@@ -57,6 +57,7 @@ asyncio_mode = "auto"
 addopts = "--cov=forge --cov-report=term-missing"
 
 [tool.ruff]
+extend-exclude = ["mutants"]  # mutmut's working copy
 line-length = 110
 target-version = "py312"
 
@@ -70,3 +71,19 @@ ignore = ["S101", "S110", "S603", "S607", "S311", "E501", "B904"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
+
+[tool.mutmut]
+# Mutation testing (NFR-Quality: >= 60% mutation score). Run: uv run mutmut run ; uv run mutmut results
+# The core logic: safety, tools, model routing, context, plan mode, checkpoints, verification.
+# (UI, CLI wiring and adapters to external services are covered by tests but not mutated.)
+source_paths = [
+    "src/forge/policy/rules.py", "src/forge/policy/engine.py", "src/forge/policy/shell_ast.py",
+    "src/forge/policy/hooks.py", "src/forge/tools/read_tracker.py", "src/forge/tools/runtime.py",
+    "src/forge/tools/file_tools.py", "src/forge/llm/router.py", "src/forge/llm/redact.py",
+    "src/forge/context/engine.py", "src/forge/orchestrator/plan.py", "src/forge/state/checkpoints.py",
+    "src/forge/orchestrator/verify.py",
+]
+also_copy = ["src/", "tests/", ".forge/", "scripts/"]
+pytest_add_cli_args = ["-p", "no:cacheprovider", "--no-cov", "-x", "-q", "--ignore=tests/unit/tools/test_mcp.py"]
+pytest_add_cli_args_test_selection = ["tests/unit", "tests/redteam", "tests/chaos", "tests/integration"]
+timeout_multiplier = 3.0   # a mutant that makes a test hang counts as caught; do not wait 15x for it

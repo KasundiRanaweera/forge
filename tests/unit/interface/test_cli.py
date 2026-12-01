@@ -12,7 +12,7 @@ from forge.llm.fake import ScriptedProvider, Turn
 def scripted(monkeypatch):
     def install(turns):
         p = ScriptedProvider(turns)
-        monkeypatch.setattr("forge.orchestrator.app.make_provider", lambda spec: (p, "claude-sonnet-4-5"))
+        monkeypatch.setattr("forge.orchestrator.app.make_provider", lambda spec, root=None: (p, "claude-sonnet-4-5"))
         return p
     return install
 

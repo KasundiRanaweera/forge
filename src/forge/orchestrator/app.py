@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from forge.context.engine import ContextEngine
+from forge.context.extensions import SkillTool, load_commands, load_skills, skills_prompt
 from forge.core.types import Limits, Message, PermissionMode, ToolError, ToolResult
 from forge.llm.interface import Provider, ProviderError
 from forge.llm.router import RoutedProvider
@@ -48,6 +49,7 @@ checkpoints/
 outputs/
 shell/
 index/
+traces/
 settings.local.json
 .gitignore
 """
@@ -73,8 +75,22 @@ def find_root(start: Path) -> Path:
     return start.resolve()
 
 
-def make_provider(spec: str) -> tuple[Provider, str]:
-    """'anthropic:claude-sonnet-4-5' or 'openai:gpt-4.1' -> (provider, model id)."""
+def make_provider(spec: str, root: Path | None = None) -> tuple[Provider, str]:
+    """'anthropic:claude-sonnet-4-5' or 'openai:gpt-4.1' -> (provider, model id).
+
+    With FORGE_CASSETTE set, the provider is recorded to / replayed from a cassette file."""
+    cassette = os.environ.get("FORGE_CASSETTE")
+    if cassette and os.environ.get("FORGE_CASSETTE_MODE", "replay") == "replay":
+        from forge.llm.cassette import ReplayProvider
+        return ReplayProvider(Path(cassette), str(root or "")), spec.partition(":")[2]
+    provider, model = _make_real_provider(spec)
+    if cassette:
+        from forge.llm.cassette import RecordingProvider
+        return RecordingProvider(provider, Path(cassette), str(root or "")), model
+    return provider, model
+
+
+def _make_real_provider(spec: str) -> tuple[Provider, str]:
     name, _, model = spec.partition(":")
     if name == "anthropic":
         from forge.llm.anthropic_provider import AnthropicProvider
@@ -116,6 +132,8 @@ class AgentEnv:
     hooks: HookRunner | None = None
     mcp: MCPManager | None = None
     sandbox: Any = None                    # sandbox.container.ContainerSandbox when sandboxed
+    commands: dict[str, Any] = field(default_factory=dict)   # FR-16 custom slash commands
+    skills: dict[str, Any] = field(default_factory=dict)     # FR-16 lazily loaded skills
 
     def emit(self, e: dict[str, Any]) -> None:
         self.frontend.emit(e)
@@ -151,7 +169,8 @@ def build_loop(env: AgentEnv, root: Path, mode: PermissionMode, tool_names: list
     ctx = ToolContext(root=root, session=session, shell=shell, cancel_event=env.cancel_event,
                       egress_allowlist=env.settings.egress_allowlist)
     mcp_tools = list(env.mcp.tools) if env.mcp else []
-    tools = default_tools() + [CodeSearchTool(env.index)] + mcp_tools + (extra_tools or [])
+    skill_tools = [SkillTool(env.skills)] if env.skills else []
+    tools = default_tools() + [CodeSearchTool(env.index)] + skill_tools + mcp_tools + (extra_tools or [])
     if tool_names is not None:  # subagents: only their own tools (an `mcp__server` entry allows that server)
         tools = [t for t in tools if t.name in tool_names
                  or any(t.name.startswith(n + "__") for n in tool_names if n.startswith("mcp__"))]
@@ -160,9 +179,12 @@ def build_loop(env: AgentEnv, root: Path, mode: PermissionMode, tool_names: list
     spec = resolve_model_spec(model_spec, env.settings, env.default_model)
     provider, model = routed_provider(env, agent_name, spec, emit)
 
+    has_skills = any(t.name == "Skill" for t in tools)
+
     def system() -> str:
         return build_system_prompt(root, plan_mode=policy.mode == PermissionMode.PLAN and is_main,
-                                   project_memory=env.memory_text) + system_extra
+                                   project_memory=env.memory_text,
+                                   skills=skills_prompt(env.skills) if has_skills else "") + system_extra
 
     ctx_cfg = env.settings.raw.get("context", {})
     fast = resolve_model_spec("fast", env.settings, spec)
@@ -201,7 +223,7 @@ def _tagged_emit(env: AgentEnv, agent: str) -> Callable[[dict[str, Any]], None]:
     """Subagent events are tagged with the agent name; streamed text is not shown (only the
     final report matters), tool activity is."""
     def emit(e: dict[str, Any]) -> None:
-        if e["type"] in ("tool_start", "tool_end", "error", "escalation"):
+        if e["type"] in ("tool_start", "tool_end", "error", "escalation", "usage"):
             env.emit({**e, "agent": agent})
     return emit
 
@@ -306,7 +328,7 @@ def build_agent(root: Path, frontend: Any, mode: PermissionMode, limits: Limits,
 
             def provider_for(name: str, spec: str) -> tuple[Provider, str]:
                 if spec not in cache:
-                    cache[spec] = make_provider(spec)
+                    cache[spec] = make_provider(spec, root)
                 return cache[spec]
     memory = ProjectMemory(root, home)
     session = Session(root=root, emit=frontend.emit, memory=memory)
@@ -316,6 +338,8 @@ def build_agent(root: Path, frontend: Any, mode: PermissionMode, limits: Limits,
     mode_wanted = sandbox_mode or settings.raw.get("sandbox", {}).get("mode", "host")
     if mode_wanted == "container":
         env.sandbox = start_sandbox(root, settings)
+    env.commands = load_commands(root, home)
+    env.skills = load_skills(root, home)
     if build_index:
         index.build_in_background()
     session.change_listeners.append(index.update)
@@ -332,6 +356,8 @@ def build_agent(root: Path, frontend: Any, mode: PermissionMode, limits: Limits,
         if latest:
             recorder = Recorder(root, latest)
     session.recorder = recorder
+    from forge.state import telemetry
+    telemetry.setup(root, recorder.session_id)  # FR-17: spans -> .forge/traces/<session>.jsonl
     env.hooks = HookRunner(settings.hooks, root, recorder.session_id, frontend.emit) if settings.hooks else None
     mcp_cfg = settings.raw.get("mcpServers", {})
     env.mcp = MCPManager(mcp_cfg, frontend.emit) if mcp_cfg else None

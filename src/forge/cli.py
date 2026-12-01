@@ -8,6 +8,8 @@
     forge -p "goal" --git-branch --git-commit --draft-pr      CI: branch, commit, draft PR (FR-14)
     forge --mcp-server                 expose FORGE's tools to other apps over MCP stdio (FR-12)
     forge --sandbox container          run all commands in a locked-down container (ADR-008)
+    forge --dashboard [PORT]           live web dashboard on http://127.0.0.1:8737 (FR-17)
+    forge --replay [SESSION_ID]        replay a session transcript (Markdown with --output-format text)
 """
 from __future__ import annotations
 
@@ -36,6 +38,7 @@ HELP = """Commands:
   /verify                         run the build/lint/type-check/test checks now
   /commit [message]               commit the current changes (never pushes)
   /index                          code index status
+  /<custom> [args]                your own commands from .forge/commands/*.md ($ARGUMENTS)
   /help                           this help
   /exit                           quit
 Press Esc while FORGE is working to interrupt it."""
@@ -58,6 +61,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mcp-server", action="store_true", help="Expose FORGE tools as an MCP server (stdio)")
     p.add_argument("--sandbox", choices=["host", "container"], default=None,
                    help="Where shell commands run (default from settings; container needs Docker/Podman)")
+    p.add_argument("--dashboard", nargs="?", const=8737, type=int, metavar="PORT",
+                   help="Serve a live dashboard (agent tree, tokens, cost) on 127.0.0.1 (FR-17)")
+    p.add_argument("--replay", nargs="?", const="latest", metavar="SESSION_ID",
+                   help="Replay a session transcript; with --output-format text, print it as Markdown")
     p.add_argument("--git-branch", action="store_true", help="Headless: work on a new forge/<goal> branch")
     p.add_argument("--git-commit", action="store_true", help="Headless: commit the result if it succeeded")
     p.add_argument("--draft-pr", action="store_true",
@@ -77,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["FORGE_MODEL"] = args.model
     limits = Limits(max_turns=args.max_turns, max_cost_usd=args.max_cost)
     try:
+        if args.replay:
+            return run_replay(args)
         if args.mcp_server:
             return asyncio.run(run_mcp_server(args, limits))
         if args.headless_goal:
@@ -87,6 +96,38 @@ def main(argv: list[str] | None = None) -> int:
         return ExitCode.USAGE_ERROR
     except KeyboardInterrupt:
         return ExitCode.INTERRUPTED
+
+
+def run_replay(args: argparse.Namespace) -> int:
+    from forge.interface.replay import replay, to_markdown, transcript_events
+    from forge.orchestrator.app import find_root
+    from forge.state.session_store import SessionStore
+    root = find_root(Path.cwd())
+    sid = SessionStore.latest(root) if args.replay == "latest" else args.replay
+    if not sid:
+        print("forge: no sessions to replay", file=sys.stderr)
+        return ExitCode.USAGE_ERROR
+    try:
+        if args.output_format == "text" and not sys.stdout.isatty():
+            sys.stdout.write(to_markdown(transcript_events(root, sid)))
+        else:
+            from forge.interface.tui import TuiFrontend
+            replay(root, sid, TuiFrontend())
+    except FileNotFoundError as e:
+        print(f"forge: {e}", file=sys.stderr)
+        return ExitCode.USAGE_ERROR
+    return ExitCode.SUCCESS
+
+
+async def attach_dashboard(args: argparse.Namespace, fe: Any, limits: Limits) -> tuple[Any, Any]:
+    """Wrap the frontend so every event also reaches the dashboard (FR-17)."""
+    if args.dashboard is None:  # (0 is valid: "any free port")
+        return fe, None
+    from forge.interface.dashboard import DashboardFrontend, DashboardHub
+    hub = DashboardHub(budget_usd=limits.max_cost_usd)
+    port = await hub.start(args.dashboard)
+    print(f"forge: dashboard on http://127.0.0.1:{port}", file=sys.stderr)
+    return DashboardFrontend(fe, hub), hub
 
 
 async def run_mcp_server(args: argparse.Namespace, limits: Limits) -> int:
@@ -109,7 +150,7 @@ async def run_headless(args: argparse.Namespace, limits: Limits) -> int:
     from forge.interface.gitops import GitOps, GitOpsError
     from forge.interface.headless import HeadlessFrontend
     from forge.orchestrator.app import build_agent, find_root
-    fe = HeadlessFrontend(args.output_format)
+    fe, hub = await attach_dashboard(args, HeadlessFrontend(args.output_format), limits)
     mode = PermissionMode(args.permission_mode or "accept-edits")
     root = find_root(Path.cwd())
     git = GitOps(root)
@@ -122,6 +163,8 @@ async def run_headless(args: argparse.Namespace, limits: Limits) -> int:
             print(f"forge: {e}", file=sys.stderr)
             return ExitCode.USAGE_ERROR
     agent = build_agent(root, fe, mode, limits, headless=True, resume=args.resume, sandbox_mode=args.sandbox)
+    if hub:
+        hub.state["session"] = agent.recorder.session_id
     for note in agent.resume_notes:
         fe.emit({"type": "resume", "note": note})
     loop = asyncio.get_running_loop()
@@ -129,15 +172,19 @@ async def run_headless(args: argparse.Namespace, limits: Limits) -> int:
         loop.add_signal_handler(signal.SIGINT, agent.loop.interrupt)
     except (NotImplementedError, RuntimeError):
         pass  # Windows: KeyboardInterrupt is handled in main()
+    from forge.context.extensions import expand_slash
+    goal = expand_slash(args.headless_goal, agent.env.commands) or args.headless_goal  # FR-16
     try:
         await agent.start()
         if args.workflow:
             from forge.orchestrator.flow import run_workflow
-            result = await run_workflow(agent, args.headless_goal)
+            result = await run_workflow(agent, goal)
         else:
-            result = await agent.loop.run(args.headless_goal)
+            result = await agent.loop.run(goal)
     finally:
         await agent.close()
+        if hub:
+            await hub.close()
     if result.success and (args.git_commit or args.draft_pr):
         try:
             sha = git.commit(f"forge: {args.headless_goal}", result.summary[:3000])
@@ -159,10 +206,13 @@ async def run_interactive(args: argparse.Namespace, limits: Limits) -> int:
     from forge.interface.tui import TuiFrontend
     from forge.orchestrator.app import build_agent, find_root
 
-    fe = TuiFrontend()
+    tui = TuiFrontend()
+    fe, hub = await attach_dashboard(args, tui, limits)
     root = find_root(Path.cwd())
     agent = build_agent(root, fe, PermissionMode(args.permission_mode or "ask"), limits,
                         resume=args.resume, sandbox_mode=args.sandbox)
+    if hub:
+        hub.state["session"] = agent.recorder.session_id
     await agent.start()
     mode = PermissionMode(args.permission_mode or agent.settings.permission_mode)
     try:
@@ -171,7 +221,7 @@ async def run_interactive(args: argparse.Namespace, limits: Limits) -> int:
         fe.console.print(f"[red]{e}; using ask mode[/red]")
     aio = asyncio.get_running_loop()
     watcher = EscWatcher(lambda: aio.call_soon_threadsafe(agent.loop.interrupt))
-    fe.watcher = watcher
+    tui.watcher = watcher
     fe.console.print(f"[bold]FORGE {__version__}[/bold] · {root} · mode [magenta]{agent.policy.mode.value}"
                      f"[/magenta] · session {agent.recorder.session_id} · /help, Esc to interrupt")
     for note in agent.resume_notes:
@@ -193,9 +243,14 @@ async def run_interactive(args: argparse.Namespace, limits: Limits) -> int:
             if not text:
                 continue
             if text.startswith("/"):
-                if await handle_slash(text, agent, fe) == "exit":
-                    break
-                continue
+                from forge.context.extensions import expand_slash
+                custom = expand_slash(text, agent.env.commands)
+                if custom is None:
+                    if await handle_slash(text, agent, fe) == "exit":
+                        break
+                    continue
+                fe.console.print(f"[dim]running /{text[1:].split(' ')[0]}[/dim]")
+                text = custom
             watcher.start()
             try:
                 if args.workflow:
@@ -208,6 +263,8 @@ async def run_interactive(args: argparse.Namespace, limits: Limits) -> int:
                 watcher.stop()
     finally:
         await agent.close()
+        if hub:
+            await hub.close()
     return ExitCode.SUCCESS
 
 
@@ -219,6 +276,11 @@ async def handle_slash(text: str, agent: Any, fe: Any) -> str:
         return "exit"
     if cmd == "help":
         say(HELP)
+        env = getattr(agent, "env", None)
+        for c in (env.commands.values() if env else []):
+            say(f"  /{c.name} {c.argument_hint}".ljust(34) + c.description)
+        if env and env.skills:
+            say("Skills (loaded on demand): " + ", ".join(sorted(env.skills)))
     elif cmd in ("mode", "plan"):
         target = "plan" if cmd == "plan" else rest
         try:

@@ -101,12 +101,18 @@ class OpenAIProvider:
 
     async def count_tokens(self, model: str, system: str, messages: list[Message],
                            tools: list[dict[str, Any]]) -> int:
-        """tiktoken count plus the documented per-message overhead (3 tokens + 3 for reply)."""
+        """tiktoken count plus the documented per-message overhead (3 tokens + 3 for reply).
+
+        tiktoken downloads its vocabulary once (then caches it). If that is impossible (offline
+        CI, blocked network) we raise ProviderError and the context engine uses its estimate."""
         import tiktoken
         try:
-            enc = tiktoken.encoding_for_model(model)
-        except KeyError:
-            enc = tiktoken.get_encoding("o200k_base")
+            try:
+                enc = tiktoken.encoding_for_model(model)
+            except KeyError:
+                enc = tiktoken.get_encoding("o200k_base")
+        except Exception as e:  # noqa: BLE001 - network / cache problems
+            raise ProviderError(f"tiktoken vocabulary unavailable: {e}") from e
         total = 3
         for m in to_openai(system, messages):
             total += 3

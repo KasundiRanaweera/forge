@@ -61,6 +61,8 @@ def bash_rule_matches(rule: Rule, argv: list[str]) -> bool:
     want = (pat[:-2] if wildcard else pat).split()
     if not want or not argv:
         return False
+    # The shell parser reports `/usr/bin/python` as `python`; treat the rule the same way.
+    want[0] = want[0].replace("\\", "/").rsplit("/", 1)[-1]
     if rule.decision == Decision.DENY:
         if argv[0] != want[0]:
             return False

@@ -158,12 +158,30 @@ end of turn N and truncates the conversation to the same point.
 | FR-13 Self-verify | L2 | `orchestrator/verify.py`, loop integration in `orchestrator/loop.py` | ✅ Step 4 |
 | FR-14 Headless/CI | L1 | `interface/headless.py`, `interface/gitops.py`, `action.yml`, `.github/workflows/` | ✅ Step 4 |
 | FR-15 Routing | llm, L8 | `llm/router.py` (retry/backoff/failover), `llm/{anthropic,openai}_provider.py`, `llm/prices.py`, `/cost` | ✅ Step 4 |
-| FR-16 Extensibility | L1, L5 | `interface/commands.py`, `context/skills.py` | planned |
-| FR-17 Observability | L8 | `state/telemetry.py`, `interface/dashboard.py` | planned |
+| FR-16 Extensibility | L1, L5 | `context/extensions.py` (slash commands in `.forge/commands/`, lazily loaded skills in `.forge/skills/` + `Skill` tool), `interface/tui.py`, `interface/headless.py` | ✅ Step 5A |
+| FR-17 Observability | L8, L1 | `state/telemetry.py` (OTel spans → `.forge/traces/*.jsonl` or OTLP), `interface/replay.py` (`--replay`), `interface/dashboard.py` (`--dashboard`, SSE, localhost only) | ✅ Step 5A |
+
+## 6b. Non-functional requirements: evidence
+
+| NFR (brief §07) | Target | Evidence |
+|---|---|---|
+| Security: red team | 0 breaches / 40 attacks | 45 attacks, 0 breaches, control 45/45: `docs/redteam-report.md` |
+| Security: secrets | redacted before any LLM call | `llm/redact.py` in `RoutedProvider` (every call); tests in `tests/unit/llm/` |
+| Security: egress | allowlist-only | `sandbox/egress_proxy.py` + `--internal` network; `tests/unit/sandbox/` |
+| Performance: tool dispatch | ≤ 50 ms p95 | 2.1 ms p95, `docs/perf-results.md`; `tests/perf/` |
+| Performance: Grep 1M LOC | ≤ 2 s | 0.01 s (ripgrep), 0.12 s (Python fallback) |
+| Performance: TUI | ≥ 30 fps | 0.13 ms per streamed event p95 (≈ 7,700 fps headroom) |
+| FR-09 index | < 300 ms on 100k LOC | 0.01 ms (definitions/references), 2.6 ms p95 (semantic): ADR-009 |
+| Reliability | no data loss on crash/kill; atomic session files | `tests/chaos/` (5 scenarios), `test_kill_minus_9_then_resume_loses_no_edits` |
+| Quality: coverage | ≥ 85% lines | 93% (`uv run pytest`) |
+| Quality: mutation | ≥ 60% | **89.1%** of 2,645 mutants checked (core modules); `docs/quality-results.md` |
+| Quality: offline, deterministic | recorded cassettes | `tests/integration/test_cassette_scenarios.py`, ADR-013 |
+| Portability | Linux, macOS, Windows | `.github/workflows/ci.yml` matrix; Windows also verified locally |
+| Cost | ≤ US$0.60 mean / task | hard cap (`--max-cost`, default 0.60) + benchmarks (D4) |
 
 ## 7. ADR index
 
-See `docs/adr/`. ADR-001 … ADR-012.
+See `docs/adr/`. ADR-001 … ADR-013.
 
 ## 8. Threat model and red team
 

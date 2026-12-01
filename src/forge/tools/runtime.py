@@ -9,6 +9,7 @@ Calls marked concurrency_safe that sit next to each other in one turn run in par
 from __future__ import annotations
 
 import asyncio
+import errno
 import json
 import time
 from collections.abc import Awaitable, Callable
@@ -17,6 +18,7 @@ from typing import Any, Literal
 import jsonschema
 
 from forge.core.types import Decision, ToolCall, ToolError, ToolResult
+from forge.state.telemetry import set_attrs, span
 from forge.tools.interface import Tool, ToolContext, ToolRegistry
 
 PermissionReply = Literal["yes", "always", "no"]
@@ -76,7 +78,9 @@ class ToolRuntime:
         t0 = time.perf_counter()
         self.emit({"type": "tool_start", "id": call.id, "name": call.name, "args": call.arguments,
                    "summary": summarize_call(call.name, call.arguments)})
-        result = await self._checked_run(call, t0)
+        with span("forge.tool", tool=call.name, call_id=call.id, summary=summarize_call(call.name, call.arguments)) as s:
+            result = await self._checked_run(call, t0)
+            set_attrs(s, ok=result.ok, error=result.error.code if result.error else "")
         result = self._truncate(result)
         self.emit({"type": "tool_end", "id": call.id, "name": call.name, "ok": result.ok,
                    "error": result.error.code if result.error else None,
@@ -154,6 +158,12 @@ class ToolRuntime:
     def _finish(self, task: asyncio.Future, call_id: str) -> ToolResult:
         try:
             return task.result()
+        except OSError as e:
+            if e.errno == errno.ENOSPC:  # chaos: disk full. atomic_write left the old file intact
+                return self._err(call_id, "DISK_FULL", f"No space left on the device: {e}",
+                                 "Nothing was changed. Tell the user the disk is full; do not retry.")
+            return self._err(call_id, "TOOL_CRASHED", f"{type(e).__name__}: {e}",
+                             "This is an internal error in the tool. Try a different approach.")
         except Exception as e:  # noqa: BLE001 - a tool bug must not crash the loop
             return self._err(call_id, "TOOL_CRASHED", f"{type(e).__name__}: {e}",
                              "This is an internal error in the tool. Try a different approach.")

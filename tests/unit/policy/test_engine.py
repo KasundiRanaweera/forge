@@ -80,6 +80,13 @@ def test_deny_rule_found_inside_wrappers(ws):
         assert bash(pe, cmd) == DENY, cmd
 
 
+def test_rule_with_full_program_path_matches():
+    r = parse_rule("Bash(/usr/bin/python -m pytest:*)", ALLOW, "project")
+    assert bash_rule_matches(r, ["python", "-m", "pytest", "-q"])
+    w = parse_rule("Bash(C:\\Python\\python.exe -m pytest:*)", ALLOW, "project")
+    assert bash_rule_matches(w, ["python.exe", "-m", "pytest"])
+
+
 def test_deny_rule_matching_is_conservative():
     r = parse_rule("Bash(git push --force:*)", DENY, "project")
     assert bash_rule_matches(r, ["git", "push", "origin", "main", "--force"])

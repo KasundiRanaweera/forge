@@ -99,7 +99,11 @@ class LocalShell:
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT, cwd=self.cwd, env=self.env,
             limit=16 * 1024 * 1024, **kwargs)
-        init = "trap ':' INT\nexport PAGER=cat GIT_PAGER=cat GIT_TERMINAL_PROMPT=0\n" + self.init_extra
+        # PYTHONDONTWRITEBYTECODE: Python caches .pyc files keyed by mtime (whole seconds) and size.
+        # An agent that edits `a * b` -> `a / b` and re-runs tests in the same second would get the
+        # OLD compiled code. Turning the cache off makes every run see the current source.
+        init = ("trap ':' INT\nexport PAGER=cat GIT_PAGER=cat GIT_TERMINAL_PROMPT=0 PYTHONDONTWRITEBYTECODE=1\n"
+                + self.init_extra)
         if self.env_file.exists():
             init += f". {_sh_quote(self.cpath(self.env_file))} 2>/dev/null\n"
         init += f"cd {_sh_quote(self.cpath(Path(self.cwd)))} 2>/dev/null\n"

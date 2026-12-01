@@ -10,6 +10,9 @@
 A call is only retried if NOTHING has been streamed yet; once text reached the user, a retry
 would duplicate it, so the error is raised instead.
 
+After a provider has failed all its retries it is skipped for COOLDOWN_S (a circuit breaker),
+so later turns go straight to the backup instead of waiting through the retries again.
+
 It also redacts secrets from every outgoing message (llm/redact.py), so no provider ever sees
 a key, whichever entry of the chain is used. The `done` event says which model actually
 answered, so cost is charged at the right price after a failover.
@@ -18,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import random
+import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 
@@ -27,6 +31,7 @@ from forge.llm.redact import redact_messages
 
 MAX_ATTEMPTS = 4
 MAX_DELAY_S = 30.0
+COOLDOWN_S = 60.0  # after a provider exhausts its retries, skip it for this long (circuit breaker)
 
 
 def backoff_delay(attempt: int, retry_after: float | None = None, rnd: Callable[[], float] = random.random) -> float:
@@ -39,14 +44,17 @@ class RoutedProvider:
     name = "routed"
 
     def __init__(self, chain: list[tuple[Provider, str]], emit: Callable[[dict[str, Any]], None] | None = None,
-                 sleep: Callable[[float], Any] = asyncio.sleep, redact: bool = True) -> None:
+                 sleep: Callable[[float], Any] | None = None, redact: bool = True,
+                 clock: Callable[[], float] = time.monotonic) -> None:
         if not chain:
             raise ValueError("empty provider chain")
         self.chain = chain
         self.emit = emit or (lambda e: None)
-        self.sleep = sleep
+        self.sleep = sleep or (lambda s: asyncio.sleep(s))
         self.redact = redact
         self.redactions = 0
+        self.clock = clock
+        self.down_until: dict[int, float] = {}  # chain index -> time it may be tried again
 
     @property
     def primary_model(self) -> str:
@@ -60,7 +68,11 @@ class RoutedProvider:
                 self.redactions += n
                 self.emit({"type": "redacted", "count": n})
         last: ProviderError | None = None
-        for idx, (provider, mdl) in enumerate(self.chain):
+        now = self.clock()
+        order = [i for i in range(len(self.chain)) if self.down_until.get(i, 0) <= now]
+        order = order or list(range(len(self.chain)))  # everything down: try them all again
+        for pos, idx in enumerate(order):
+            provider, mdl = self.chain[idx]
             for attempt in range(MAX_ATTEMPTS):
                 started = False
                 try:
@@ -69,6 +81,7 @@ class RoutedProvider:
                         if ev.kind == "done":
                             ev.model = mdl
                         yield ev
+                    self.down_until.pop(idx, None)
                     return
                 except ProviderError as e:
                     last = e
@@ -81,8 +94,9 @@ class RoutedProvider:
                         self.emit({"type": "retry", "provider": provider.name, "model": mdl,
                                    "attempt": attempt + 1, "delay_s": round(delay, 2), "error": str(e)[:200]})
                         await self.sleep(delay)
-            if idx + 1 < len(self.chain):
-                nxt = self.chain[idx + 1]
+            self.down_until[idx] = self.clock() + COOLDOWN_S
+            if pos + 1 < len(order):
+                nxt = self.chain[order[pos + 1]]
                 self.emit({"type": "failover", "from": f"{provider.name}:{mdl}",
                            "to": f"{nxt[0].name}:{nxt[1]}", "error": str(last)[:200]})
         raise last or ProviderError("all providers failed")

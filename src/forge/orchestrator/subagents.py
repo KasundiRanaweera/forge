@@ -42,6 +42,7 @@ import yaml
 from forge.core.types import Decision, Limits, PermissionMode, ToolResult
 from forge.orchestrator.interface import SubagentSpec
 from forge.policy.interface import Rule
+from forge.state.telemetry import set_attrs, span
 from forge.tools.interface import Tool, ToolContext
 
 ProviderFor = Callable[[str, str], tuple[Any, str]]  # (agent name, model spec) -> (provider, model)
@@ -131,6 +132,7 @@ class SubagentFactory:
             system_extra=f"\n# Your role: {spec.name}\n{spec.prompt}\n{SUBAGENT_FOOTER}",
             model_spec=spec.model, limits=Limits(max_turns=env.limits.max_turns,
                                                  max_cost_usd=budget if budget is not None else env.limits.max_cost_usd))
+        loop.agent_name = spec.name
         try:
             result = await loop.run(task, reset_cancel=False)
         finally:
@@ -156,15 +158,18 @@ class SubagentFactory:
                 self.batch = WriterBatch(self, env.worktrees)
             batch = self.batch
             batch.active += 1
-        try:
-            async with self.semaphore:
+        with span("forge.subagent", agent=spec.name, writes=spec.writes, description=description[:100]) as sp:
+            try:
+                async with self.semaphore:
+                    if batch is not None:
+                        out = await batch.run_writer(spec, task, budget)
+                    else:
+                        out = await self.run(spec, task, budget=budget)
+            finally:
                 if batch is not None:
-                    out = await batch.run_writer(spec, task, budget)
-                else:
-                    out = await self.run(spec, task, budget=budget)
-        finally:
-            if batch is not None:
-                await batch.finish_one()  # outside the slot: no deadlock with more writers than slots
+                    await batch.finish_one()  # outside the slot: no deadlock with more writers than slots
+            set_attrs(sp, success=out.success, cost_usd=round(out.cost_usd, 6), stop_reason=out.stop_reason,
+                      merge=out.merge_note[:200])
         if batch is not None and batch.applied is not None and out.changed:
             out.merge_note += f"; applied to workspace ({len(batch.applied)} files total)"
         env.emit({"type": "subagent_end", "id": call_id, "agent": spec.name, "success": out.success,

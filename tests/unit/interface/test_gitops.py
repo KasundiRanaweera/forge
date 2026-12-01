@@ -81,7 +81,7 @@ def test_draft_pr_uses_gh(git_ws, tmp_path, monkeypatch):
 def test_headless_branch_and_commit(git_ws, monkeypatch, capsys):
     monkeypatch.chdir(git_ws)
     p = ScriptedProvider([Turn("", [("Write", {"file_path": "hello.txt", "content": "hi\n"})]), Turn("Added hello.txt")])
-    monkeypatch.setattr("forge.orchestrator.app.make_provider", lambda spec: (p, "claude-sonnet-4-5"))
+    monkeypatch.setattr("forge.orchestrator.app.make_provider", lambda spec, root=None: (p, "claude-sonnet-4-5"))
     code = cli.main(["-p", "add a hello file", "--git-branch", "--git-commit", "--output-format", "stream-json"])
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     git_events = [e for e in events if e["type"] == "git"]
