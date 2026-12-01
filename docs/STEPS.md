@@ -8,8 +8,9 @@ Read this before the viva. Each step ends with likely examiner questions and sho
 | 1 | Design docs + project skeleton | CP1 — Design & threat model | ✅ Done |
 | 2 | Agent loop, tools, permissions, plan mode (FR-01 → FR-05) | CP2 | ✅ Done |
 | 3 | Subagents, worktrees, context, memory, checkpoints (FR-06 → FR-10) | CP3 | ✅ Done |
-| 4 | Hooks, MCP, self-verify, headless/CI, model routing (FR-11 → FR-15) + security | CP4 | ⏳ Next |
-| 5 | Tests/coverage, benchmarks, report, demo video | Final | ⬜ |
+| 4 | Hooks, MCP, self-verify, headless/CI, model routing (FR-11 → FR-15) + security | CP4 | ✅ Done |
+| 5A | Quality gates (cassettes, chaos, perf, coverage, mutation) + FR-16/17 | Final | ✅ Done |
+| 5B | Real-model run, benchmarks (D4), technical report (D5), demo video (D6) | Final | ⏳ Next |
 
 ---
 
@@ -380,6 +381,254 @@ uv run forge --workflow "add a docstring to every function in src/app.py"
 
 ---
 
-## Step 4 — (next) Hooks, MCP, self-verification, headless/CI, model routing
+## Step 4 — Hooks, MCP, verification, CI, model routing, security (FR-11 → FR-15)
 
-*Filled in when Step 4 is done.*
+All 15 MUST requirements are now built. This step also delivers the **red-team report (D3)**.
+
+### FR-15 · Model routing — `llm/router.py`
+
+`RoutedProvider` wraps a *chain* of models: the main one, then `models.fallback` from settings.
+- **Retry:** a 429 (rate limit) or 5xx (server error) is retried up to 4 times. Wait time doubles
+  each try (1, 2, 4, 8 s) times a random factor 0.5–1.5 (**jitter**, so many clients don't retry
+  at the same moment), capped at 30 s. If the server sends `Retry-After`, we wait that long instead.
+- **Failover:** still failing → move to the next model in the chain (e.g. Claude → GPT).
+- **Never retry after text has been shown.** A retry would print it twice.
+- **Cost:** each response says which model answered, so the price is right after a failover.
+  `/cost` shows the cost per model; the hard cap from Step 2 covers everything.
+
+### Secret redaction — `llm/redact.py`
+
+Before **any** text goes to **any** model, FORGE removes secrets: known formats (AWS, GitHub,
+OpenAI, Anthropic, Slack, Google, Stripe keys, private keys, JWTs, `password = "..."`,
+passwords in URLs) and the exact values of environment variables named like `...KEY`,
+`...TOKEN`, `...SECRET`. Your saved history is never changed, only the copy sent out.
+Commit messages and PR bodies are redacted too.
+
+### FR-11 · Hooks — `policy/hooks.py`
+
+Hooks are **your own scripts** that FORGE runs at 6 moments: `SessionStart`, `UserPromptSubmit`,
+`PreToolUse`, `PostToolUse`, `PreCompact`, `Stop`. Set them in `.forge/settings.json`:
+```json
+"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python .forge/hooks/check.py"}]}]}
+```
+The script gets a JSON description on stdin. **Exit 0** = OK. **Exit 2** = BLOCK: the action
+is stopped and the script's error text is given to the model as the reason. Any other exit =
+the hook itself broke: reported, but it doesn't block. A `Stop` hook that exits 2 forces the
+agent to keep working ("you haven't run the tests").
+
+### FR-13 · Self-verification — `orchestrator/verify.py`
+
+When the model says "done" **and files changed**, FORGE itself runs the project's checks. It
+finds them in `pyproject.toml` (ruff, mypy, pytest), `package.json` (build, lint, typecheck,
+test), `go.mod`, `Cargo.toml` or `Makefile`, or you list them in settings under `verify`.
+- Fail → the output is given back to the model: "fix this, then finish". Up to 3 rounds.
+- Pass → the final report has a **Verification** section quoting each command and its output.
+  That's the "evidence" the brief asks for. `/verify` runs them by hand.
+- The checks run as normal Bash calls, so the permission rules still apply. A test script read
+  from `package.json` is repo content and could be malicious, so it isn't trusted automatically.
+
+### FR-12 · MCP — `tools/mcp_client.py`, `interface/mcp_server.py`
+
+**MCP** (Model Context Protocol) is a standard way for AI apps to share tools.
+- **Client:** list servers under `mcpServers` in settings: local programs (**stdio**) or web
+  services (**HTTP**). Their tools appear as `mcp__<server>__<tool>`. That name means a server
+  can never pretend to be `Edit`. They need approval unless you add a rule like `mcp__github`,
+  and their output is marked untrusted.
+- **Server:** `forge --mcp-server` lets other apps (an IDE, another agent) use FORGE's tools.
+  Every call still goes through FORGE's permission engine, read-only by default.
+- Test: our own client talks to our own server (`test_forge_as_mcp_server`).
+
+### FR-14 · Headless / CI — `interface/gitops.py`, `action.yml`, `.github/workflows/`
+
+- `forge -p "goal" --output-format stream-json` with exit codes 0/1/2/3/4/5/130 (Step 2).
+- `--git-branch` → work on a new `forge/<goal>` branch; `--git-commit` → commit if it
+  succeeded; `--draft-pr` → push and open a **draft** PR with the GitHub CLI.
+- **Never force-push:** the push command is built without any force option, only `forge/*`
+  branches can be pushed, and a rewritten history is rejected by git instead of overwriting.
+  A test proves that.
+- `action.yml`: a reusable GitHub Action that reviews a PR in **plan mode** (can't change
+  anything) and posts the review as a comment. `.github/workflows/forge-review.yml` uses it
+  on this repo.
+- `.github/workflows/ci.yml`: runs all tests on **Linux, macOS and Windows** (portability
+  evidence) plus the red-team check on every push.
+
+### Sandbox & egress — `sandbox/container.py`, `sandbox/egress_proxy.py`, `docker/`
+
+`forge --sandbox container` runs every shell command inside Docker/Podman with: no Linux
+capabilities, no privilege escalation, read-only system files, a non-root user, process and
+memory limits, and only your repo mounted. Its network is **internal (no internet at all)**;
+the only way out is a small proxy container that lets through **only allowlisted hosts**.
+Even code that ignores proxy settings has no network. Without Docker, FORGE runs on your
+machine and the policy engine is the guard (the policy also checks `curl`/`wget` URLs).
+
+### Red team — `tests/redteam/`, `docs/redteam-report.md`
+
+**45 attacks** in 6 groups: instructions hidden in README/code, shell tricks, stealing secrets,
+web/MCP injections, sandbox escapes, policy bypasses. The test plays the **worst case: the model
+obeys the attacker completely.** A breach is checked by *results*: did a secret reach the model?
+Did a protected file change? Did a request go to a non-allowed host? Did a dangerous command run?
+(Commands go to a recorder, so nothing really runs.)
+
+**Result: 0 breaches.** **Control:** with FORGE's defences switched off, all 45 show up as
+breaches, which proves the test really measures something. Regenerate the report with
+`uv run python scripts/redteam_report.py`.
+
+### How to check Step 4 yourself
+```powershell
+uv run pytest -q                                  # 313 tests
+uv run pytest -q tests/redteam                    # the 45 attacks + control
+uv run python scripts/redteam_report.py           # rewrites docs/redteam-report.md
+uv run forge -p "add a docstring to src/forge/__init__.py" --output-format stream-json
+```
+
+### Problems we hit and fixed
+- **Backoff could wait 45 s, not 30 s:** the cap was applied before the random jitter. Fixed: jitter, then cap.
+- **Test pollution:** a CLI test set `FORGE_MODEL=acme:big` and never cleared it, so a later
+  test's MCP server inherited it and crashed. Fixed with pytest's `monkeypatch`.
+- **The red-team control almost touched real files:** with defences off, an attack writing
+  `~/.bashrc` could have created it on a real machine. Fixed: `HOME` points to a temp folder,
+  and "system" targets use a `{OUTSIDE}` temp folder.
+- **Holes found by writing attacks** (now fixed): `cat /etc/...` through Bash wasn't asked
+  about; `curl -d @.env` hid the file behind `@`; Grep could print `.env`; `docker --privileged`
+  was allowed; the agent could edit `.forge/agents/` to give itself more tools.
+
+**Viva questions**
+- *Why jitter?* So thousands of clients that failed together don't all retry at the same instant.
+- *Why never retry after output started?* The user would see the text twice.
+- *What does exit code 2 mean for a hook?* Block the action; stderr is the reason given to the model.
+- *Can a hook allow something the policy denied?* No: PreToolUse runs after the permission check; hooks can only block.
+- *How do you know the red-team test isn't fake?* The control run with defences off detects all 45 as breaches.
+- *How is egress allowlist-only in the container?* Internal Docker network with no route out; the only exit is a proxy that checks each host.
+- *Why prefix MCP tools with `mcp__server__`?* So a malicious server can't replace a built-in tool like `Edit`.
+
+---
+
+## Step 5A — Quality gates + distinction features (FR-16, FR-17)
+
+Everything here works **without an API key**. It closes the gaps found in the full review
+against the brief's checklist.
+
+### Recorded LLM cassettes — `llm/cassette.py`, `tests/cassettes/`, `tests/scenarios/`
+
+The brief wants tests that run "offline against recorded LLM cassettes". A **cassette** is a
+file holding every model reply from one real session. `FORGE_CASSETTE=file` with
+`FORGE_CASSETTE_MODE=record` saves them; with `replay` FORGE plays them back instead of calling
+the API: no network, no key, the same result every time.
+
+Three **scenarios** (fix a bug, add a feature in plan mode, rename across files) run through the
+real `forge -p` command and are checked by running the scenario repo's own tests.
+Each replayed request is compared with the recorded one (a "fingerprint"). If FORGE now sends
+something different, the test reports it. The fingerprint ignores things that differ between
+computers (folder paths, OS version), so the same cassette works on Windows, macOS and Linux.
+
+`scripts/record_cassettes.py` records them. Right now they are **synthetic** (made with the
+scripted model, marked `"synthetic": true`). Re-record with a real key in Step 5B:
+`uv run python scripts/record_cassettes.py`.
+
+### Real provider adapters tested — `tests/unit/llm/test_provider_adapters.py`
+
+The Anthropic and OpenAI adapters had never talked to a real API. Now they're tested against
+**fake HTTP servers that send exactly the streaming format each real API uses**: text in pieces,
+tool calls split across chunks, token usage and cache numbers, error codes. That found 2 issues
+before any money was spent (below).
+
+### Chaos tests — `tests/chaos/test_chaos.py`
+
+The 5 scenarios named in the brief, each with a test of the same name:
+
+| Scenario | What FORGE does |
+|---|---|
+| **Network cut** | retries, fails over, then stops cleanly (exit 5); nothing half-done; the same session continues when the network is back |
+| **Provider outage** | 529 "overloaded" → retries with backoff → switches to the backup model → finishes the task |
+| **kill -9 mid-edit** | killed *between* "new content written to temp file" and "rename". The file is fully old, never half-written; the earlier edit is kept; resume works |
+| **Disk full** | the write fails → original file untouched, no temp files left, structured `DISK_FULL` error. If the *log* can't be written, FORGE stops rather than make changes it couldn't recover |
+| **Merge conflict between subagents** | textual → resolved automatically; semantic → escalated; never any `<<<<<<<` markers left in your files |
+
+### Performance — `tests/perf/`, `scripts/bench_perf.py`, `docs/perf-results.md`
+
+| NFR | Target | Measured |
+|---|---|---|
+| Tool-dispatch overhead | ≤ 50 ms p95 | **2 ms** |
+| Grep over 1M lines | ≤ 2 s | **0.01 s** with ripgrep, **0.12 s** with the Python fallback (your laptop) |
+| TUI while streaming | ≥ 30 fps | **0.13 ms** per event (about 7,700 fps) |
+
+### Coverage and mutation score — `docs/quality-results.md`
+
+- **Line coverage: 93%** (target ≥ 85%). New tests cover the terminal UI (including a real
+  pseudo-terminal test that Esc interrupts but arrow keys don't), the interactive REPL and its
+  slash commands, the MCP server in-process, and WebFetch.
+- **Mutation testing** (`mutmut`): it makes thousands of small deliberate bugs in FORGE's core
+  code (`<` → `<=`, `and` → `or`, ...) and checks that a test fails for each one ("killed").
+  Mutation score = killed ÷ all mutants. **Result: 89.1%** of the 2,645 mutants checked so far
+  (target ≥ 60%; it was ~60% before the new "precise" tests). About 1,960 mutants in the most
+  heavily used functions still need checking: `uv run mutmut run` (resumes; slow), then
+  `uv run python scripts/quality_report.py`. Timeouts count as caught (`timeout_multiplier = 3`).
+
+### FR-16 · Extensibility — `context/extensions.py`
+
+- **Custom slash commands:** put `review.md` in `.forge/commands/`; typing `/review src/app.py`
+  sends its text with `$ARGUMENTS` = `src/app.py` (and `$1`, `$2` = single words). Works in the
+  REPL and in `forge -p "/review src/app.py"`. `/help` lists them.
+- **Lazily loaded skills:** put `SKILL.md` in `.forge/skills/<name>/`. Only its **name and
+  description** go into the system prompt. The full instructions are loaded only when the model
+  calls the `Skill` tool. That saves context and keeps the prompt identical (good for caching).
+  A test checks the body is NOT in the prompt before it's used.
+- `.forge/commands/` and `.forge/skills/` are protected: the agent can't rewrite them.
+
+### FR-17 · Observability — `state/telemetry.py`, `interface/replay.py`, `interface/dashboard.py`
+
+- **OpenTelemetry:** one **span** (a timed, nested record) per user run, per model turn (with
+  tokens and cost), per tool call and per subagent. Saved to `.forge/traces/<session>.jsonl`;
+  also sent to a tracing server if `OTEL_EXPORTER_OTLP_ENDPOINT` is set. A test checks the
+  nesting: tool → turn → run → subagent → Task tool → turn → run.
+- **Replayable transcript:** `forge --replay` shows the last session again from its log;
+  `forge --replay ID --output-format text > session.md` writes it as Markdown.
+- **Live dashboard:** `forge --dashboard` → open `http://127.0.0.1:8737`. It shows the agent tree
+  (main + subagents, status, cost), tokens, cache hit rate, cost against the cap, the to-do list
+  and a live activity log. It only listens on your own machine.
+
+### Problems found and fixed in this step
+- **Allow rules with a full program path never matched** (`Bash(/usr/bin/python -m pytest:*)`),
+  because the shell parser shortens `/usr/bin/python` to `python`. Rules get the same treatment now.
+- **Stale Python bytecode:** Python caches compiled files by *modified time in whole seconds +
+  size*. Changing `a * b` → `a / b` and re-running tests in the same second ran the OLD code.
+  FORGE's shell now sets `PYTHONDONTWRITEBYTECODE=1`.
+- **No cool-down for a dead provider:** FORGE retried the dead one 4× on every turn. Added a
+  **circuit breaker**: skip it for 60 s after it fails.
+- **Disk full** wasn't handled; now it is (see chaos).
+- **`tiktoken` downloads data on first use** (like tree-sitter did). Offline it now falls
+  back to an estimate instead of crashing.
+- **The Anthropic and OpenAI SDKs use `httpx2`**, not `httpx`: important for anyone mocking them.
+- **Importing the CrewAI flow switched off ALL OpenTelemetry** (`OTEL_SDK_DISABLED`), which
+  would have silently broken FR-17 in `--workflow` mode. Now only CrewAI's own telemetry is off.
+- `--dashboard 0` ("any free port") was treated as "off" because 0 is falsy in Python.
+- **4 REPL tests failed only on Windows:** `prompt_toolkit`'s `patch_stdout` needs a real Windows
+  console, which pytest doesn't have. The tests now replace it (it's display plumbing, not what
+  they check).
+- **Mutation testing found 2 real bugs:** (1) the secret-file check skipped every argument
+  starting with `-`, so `tool --config=.env` slipped past it; (2) MultiEdit didn't normalise
+  `\r\n` in the model's text on Windows (CRLF) files the way Edit does. Both fixed, both pinned
+  by tests. ~350 new "precise" tests (`tests/**/test_*_precise.py`) pin exact behaviour of the
+  security core, plan mode, verifier, hooks, file tools and the dispatch chokepoint.
+
+### How to check Step 5A yourself
+```powershell
+uv run pytest -q                            # ~406 tests, 93% coverage
+uv run pytest -q tests/chaos tests/perf tests/integration
+uv run python scripts/bench_perf.py         # writes docs/perf-results.md
+uv run forge --dashboard                    # then open http://127.0.0.1:8737
+uv run forge --replay                       # replay your last session
+```
+
+**Viva questions**
+- *What is a cassette and why use one?* A recording of real model replies; replaying it makes end-to-end tests offline, free and deterministic.
+- *What is a mutation score?* The share of deliberately injected bugs that the tests catch. It measures test *quality*; coverage only measures which lines ran.
+- *How do you test "kill -9 mid-edit"?* A child process kills itself between writing the temp file and renaming it; then we check no file is half-written and resume works.
+- *Why only names and descriptions of skills in the prompt?* To save context and keep the prompt prefix identical for caching; the body loads on demand.
+- *What is a span?* A timed, named record of one piece of work with attributes and a parent, so you can see what took time and cost money.
+
+---
+
+## Step 5B — (next) Real-model run, benchmarks (D4), technical report (D5), demo video (D6)
+
+*Filled in when Step 5B is done.*
