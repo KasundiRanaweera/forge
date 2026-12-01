@@ -198,3 +198,39 @@ def test_openai_needs_a_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(ProviderError):
         OpenAIProvider()
+
+
+def test_groq_is_an_openai_compatible_second_provider(monkeypatch):
+    from forge.orchestrator.app import _make_real_provider
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_" + "x" * 30)
+    p, model = _make_real_provider("groq:openai/gpt-oss-120b")
+    assert (p.name, model) == ("groq", "openai/gpt-oss-120b")
+    assert str(p.client.base_url).rstrip("/") == "https://api.groq.com/openai/v1"
+    monkeypatch.delenv("GROQ_API_KEY")
+    with pytest.raises(ProviderError, match="GROQ_API_KEY is not set"):
+        _make_real_provider("groq:openai/gpt-oss-120b")
+
+
+def test_groq_keys_are_redacted():
+    from forge.llm.redact import redact
+    assert "gsk_" not in redact("key=gsk_" + "A1" * 20)[0]
+
+
+def test_new_model_prices():
+    from forge.core.types import Usage
+    from forge.llm.prices import cost
+    u = Usage(input_tokens=1_000_000, output_tokens=1_000_000, cache_read_tokens=1_000_000)
+    assert cost("gpt-5-mini", u) == pytest.approx(0.25 + 2.00 + 0.025)
+    assert cost("openai/gpt-oss-120b", u) == pytest.approx(0.15 + 0.60 + 0.075)
+
+
+def test_ollama_local_models_are_free(monkeypatch):
+    from forge.core.types import Usage
+    from forge.llm.prices import cost
+    from forge.orchestrator.app import _make_real_provider
+    monkeypatch.setenv("OLLAMA_HOST", "127.0.0.1:11434")
+    p, model = _make_real_provider("ollama:qwen2.5-coder:7b")
+    assert (p.name, model) == ("ollama", "qwen2.5-coder:7b")
+    assert str(p.client.base_url).rstrip("/") == "http://127.0.0.1:11434/v1"
+    assert cost("qwen2.5-coder:7b", Usage(input_tokens=10**6, output_tokens=10**6)) == 0.0
+    assert cost("unknown-model", Usage(input_tokens=10**6)) > 0   # unknown is still charged

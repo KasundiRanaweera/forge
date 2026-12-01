@@ -632,6 +632,35 @@ uv run forge --replay                       # replay your last session
 
 ---
 
-## Step 5B — (next) Real-model run, benchmarks (D4), technical report (D5), demo video (D6)
+## Step 5B — (in progress) Real models, benchmarks (D4), report (D5), video (D6)
 
-*Filled in when Step 5B is done.*
+### 5B.1 Models: OpenAI + Groq
+- **Main model:** `openai:gpt-5-mini` ($0.25 in / $2.00 out / $0.025 cached, per 1M tokens).
+  It's cheap and has strong tool use, which keeps the mean cost per task well under the $0.60 limit.
+- **Backup model:** `groq:openai/gpt-oss-120b` ($0.15 / $0.60 / $0.075 cached). Groq speaks the
+  OpenAI API, so FORGE reuses the same adapter with a different address and key
+  (`GROQ_API_KEY`, `https://api.groq.com/openai/v1`). Two *independent* companies means a real
+  failover (FR-15): if OpenAI is down, the router switches to Groq.
+- Both providers cache prompt prefixes **automatically**. FORGE keeps the prompt prefix identical
+  (system prompt → tools → environment → skills → memory), so caching works (FR-08, target ≥ 60%).
+- Groq keys (`gsk_...`) were added to the secret redactor, and `api.groq.com` to the egress
+  allowlist.
+
+- **Local model:** `ollama:<model>` (e.g. `ollama:qwen2.5-coder:7b`) runs on your own laptop
+  through Ollama's OpenAI-compatible endpoint (`http://localhost:11434/v1`, or `OLLAMA_HOST`).
+  It's free and works offline, so use it for practice runs, demo rehearsals and trying things out.
+  It's *not* used for the benchmarks, because a small local model is much weaker and the brief
+  measures cost at list price.
+
+**Set the keys (PowerShell, current window only; never commit them, never paste them in chat):**
+```powershell
+$env:OPENAI_API_KEY = "sk-..."
+$env:GROQ_API_KEY  = "gsk_..."
+uv run forge -p "say hello" --output-format text      # quick check, costs < $0.01
+```
+
+**Viva questions**
+- *Why two providers?* FR-15: if one fails, the router retries, then fails over to the other;
+  a circuit breaker skips a dead provider for 60 s.
+- *How do you keep the cost per task low?* A cheap strong model, prompt caching (cached input
+  costs 10% on OpenAI), compaction at 80% of context, and a hard budget cap.

@@ -76,7 +76,8 @@ def find_root(start: Path) -> Path:
 
 
 def make_provider(spec: str, root: Path | None = None) -> tuple[Provider, str]:
-    """'anthropic:claude-sonnet-4-5' or 'openai:gpt-4.1' -> (provider, model id).
+    """'anthropic:claude-sonnet-4-5', 'openai:gpt-5-mini' or 'groq:openai/gpt-oss-120b',
+    'ollama:qwen2.5-coder:7b' -> (provider, model id).
 
     With FORGE_CASSETTE set, the provider is recorded to / replayed from a cassette file."""
     cassette = os.environ.get("FORGE_CASSETTE")
@@ -98,6 +99,16 @@ def _make_real_provider(spec: str) -> tuple[Provider, str]:
     if name == "openai":
         from forge.llm.openai_provider import OpenAIProvider
         return OpenAIProvider(base_url=os.environ.get("OPENAI_BASE_URL")), model
+    if name == "groq":  # OpenAI-compatible API; a second, independent provider for failover (FR-15)
+        from forge.llm.openai_provider import GROQ_BASE_URL, OpenAIProvider
+        return OpenAIProvider(key_env="GROQ_API_KEY", base_url=GROQ_BASE_URL, name="groq"), model
+    if name == "ollama":  # local models: free, offline, OpenAI-compatible endpoint
+        from forge.llm.openai_provider import OpenAIProvider
+        from forge.llm.prices import register_local
+        register_local(model)
+        host = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+        host = host if host.startswith("http") else f"http://{host}"
+        return OpenAIProvider(api_key="ollama", base_url=f"{host}/v1", name="ollama"), model
     raise ProviderError(f"unknown provider '{name}' in model spec '{spec}'")
 
 

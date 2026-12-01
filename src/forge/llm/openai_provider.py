@@ -40,16 +40,20 @@ def _tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
                                               "parameters": t["input_schema"]}} for t in tools]
 
 
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+
+
 class OpenAIProvider:
-    name = "openai"
+    """OpenAI Chat Completions, and any OpenAI-compatible API (Groq) via base_url + key_env."""
 
     def __init__(self, api_key: str | None = None, base_url: str | None = None,
-                 client: Any = None) -> None:
+                 client: Any = None, key_env: str = "OPENAI_API_KEY", name: str = "openai") -> None:
+        self.name = name
         if client is None:
             import openai
-            key = api_key or os.environ.get("OPENAI_API_KEY")
+            key = api_key or os.environ.get(key_env)
             if not key:
-                raise ProviderError("OPENAI_API_KEY is not set")
+                raise ProviderError(f"{key_env} is not set")
             client = openai.AsyncOpenAI(api_key=key, base_url=base_url, max_retries=0)
         self.client = client
 
