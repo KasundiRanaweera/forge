@@ -652,6 +652,11 @@ uv run forge --replay                       # replay your last session
   It's *not* used for the benchmarks, because a small local model is much weaker and the brief
   measures cost at list price.
 
+- **Bug found on the first real run:** `forge --model ollama:llama3.1:8b` stopped with
+  "GROQ_API_KEY is not set". The context summariser uses the `fast` tier (Groq), and a missing
+  key there was fatal. Now any model whose key is missing is skipped, ending at the main model.
+  Text mode also prints *why* a run failed instead of exiting silently.
+
 **Set the keys (PowerShell, current window only; never commit them, never paste them in chat):**
 ```powershell
 $env:OPENAI_API_KEY = "sk-..."

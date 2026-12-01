@@ -32,6 +32,9 @@ def test_json_and_text_formats():
     fe.emit({"type": "tool_start", "summary": "Read(x)"})
     fe.emit({"type": "tool_end", "ok": False, "error": "PERMISSION_DENIED", "preview": "no"})
     assert out.getvalue() == "hello" and "Read(x)" in err.getvalue() and fe.denied
+    fe.finish(RunResult(False, "Model provider error: Connection error.", stop_reason="provider_error"))
+    assert err.getvalue().endswith(
+        "forge: provider_error: Model provider error: Connection error. (exit 5)\n")
 
 
 async def test_headless_never_waits():

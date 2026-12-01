@@ -234,3 +234,23 @@ def test_ollama_local_models_are_free(monkeypatch):
     assert str(p.client.base_url).rstrip("/") == "http://127.0.0.1:11434/v1"
     assert cost("qwen2.5-coder:7b", Usage(input_tokens=10**6, output_tokens=10**6)) == 0.0
     assert cost("unknown-model", Usage(input_tokens=10**6)) > 0   # unknown is still charged
+
+
+def test_missing_key_falls_back_to_the_main_model():
+    """`forge --model ollama:...` must work with no OpenAI/Groq keys: tiers and fallbacks
+    whose provider can't be built are skipped, ending at the main model."""
+    from types import SimpleNamespace
+
+    from forge.orchestrator.app import routed_provider
+
+    def provider_for(agent, spec):
+        if not spec.startswith("ollama:"):
+            raise ProviderError(f"key for {spec} is not set")
+        return object(), spec.partition(":")[2]
+    env = SimpleNamespace(settings=SimpleNamespace(models={"fallback": ["groq:x"]}),
+                          default_model="ollama:llama3.1:8b", provider_for=provider_for)
+    rp, model = routed_provider(env, "summariser", "groq:openai/gpt-oss-120b", lambda e: None)
+    assert model == "llama3.1:8b" and len(rp.chain) == 1
+    env.default_model = "openai:gpt-5-mini"
+    with pytest.raises(ProviderError, match="groq:openai/gpt-oss-120b"):
+        routed_provider(env, "main", "groq:openai/gpt-oss-120b", lambda e: None)

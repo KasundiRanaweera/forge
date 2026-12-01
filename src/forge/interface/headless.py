@@ -63,6 +63,8 @@ class HeadlessFrontend:
             self.emit(payload)
         else:
             self.out.write("\n")
+            if not r.success:  # text mode: say why on stderr instead of exiting silently
+                self.err.write(f"forge: {r.stop_reason}: {r.summary} (exit {int(code)})\n")
         return code
 
 

@@ -216,17 +216,22 @@ def build_loop(env: AgentEnv, root: Path, mode: PermissionMode, tool_names: list
 
 def routed_provider(env: AgentEnv, agent_name: str, spec: str,
                     emit: Callable[[dict[str, Any]], None]) -> tuple[RoutedProvider, str]:
-    """Primary model + `models.fallback` chain, with retry/backoff/failover and secret
-    redaction (FR-15, NFR-Security). A fallback whose API key is missing is skipped."""
-    chain = [env.provider_for(agent_name, spec)]
+    """Wanted model + `models.fallback` chain + the main model, with retry/backoff/failover and
+    secret redaction (FR-15, NFR-Security).
+
+    A model whose provider can't be built (API key not set) is skipped, so e.g. a `fast` tier on
+    Groq quietly uses the main model when only an OpenAI key (or only Ollama) is available.
+    If nothing in the chain can be built, the first error is raised."""
     fallbacks = env.settings.models.get("fallback", [])
-    for fb in fallbacks if isinstance(fallbacks, list) else [fallbacks]:
-        if fb == spec:
-            continue
+    wanted = [spec, *(fallbacks if isinstance(fallbacks, list) else [fallbacks]), env.default_model]
+    chain, first_error = [], None
+    for s in dict.fromkeys(wanted):  # keep order, drop duplicates
         try:
-            chain.append(env.provider_for(agent_name, fb))
-        except ProviderError:
-            continue
+            chain.append(env.provider_for(agent_name, s))
+        except ProviderError as e:
+            first_error = first_error or e
+    if not chain:
+        raise first_error or ProviderError(f"no usable model for {agent_name}")
     return RoutedProvider(chain, emit=emit), chain[0][1]
 
 
