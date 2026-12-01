@@ -605,6 +605,9 @@ The 5 scenarios named in the brief, each with a test of the same name:
 - **4 REPL tests failed only on Windows:** `prompt_toolkit`'s `patch_stdout` needs a real Windows
   console, which pytest doesn't have. The tests now replace it (it's display plumbing, not what
   they check).
+- **Windows CI only:** the REPL test's fake terminal was 120 characters wide. GitHub's long
+  Windows temp path made the line wrap, splitting `FORGE.local.md` in two. The test terminal is
+  now very wide.
 - **Mutation testing found 2 real bugs:** (1) the secret-file check skipped every argument
   starting with `-`, so `tool --config=.env` slipped past it; (2) MultiEdit didn't normalise
   `\r\n` in the model's text on Windows (CRLF) files the way Edit does. Both fixed, both pinned

@@ -154,7 +154,8 @@ def run_repl(ws, monkeypatch, lines, turns, argv=()):
     # patch_stdout needs a real console on Windows (fails under IDE terminals / CI): not under test here
     monkeypatch.setattr("prompt_toolkit.patch_stdout.patch_stdout", lambda *a, **k: contextlib.nullcontext())
     buf = io.StringIO()
-    monkeypatch.setattr("forge.interface.tui.Console", lambda **k: Console(file=buf, width=120))
+    # very wide: long Windows CI temp paths must not wrap the text the test looks for
+    monkeypatch.setattr("forge.interface.tui.Console", lambda **k: Console(file=buf, width=10_000))
     code = cli.main(list(argv))
     return code, buf.getvalue(), p
 
