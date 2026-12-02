@@ -175,6 +175,13 @@ async def test_openai_errors_and_token_count(monkeypatch):
         [ev async for ev in openai_with(handler).stream("gpt-4.1", "s", HISTORY[:1], TOOLS)]
     assert e.value.retryable and e.value.retry_after == 2.0
 
+    def broke(req):  # the error a real account with no credits returns
+        return httpx.Response(429, json={"error": {"message": "You have no credits remaining.",
+                                                   "type": "insufficient_quota", "code": "credit_balance_exhausted"}})
+    with pytest.raises(ProviderError) as e:
+        [ev async for ev in openai_with(broke).stream("gpt-4.1", "s", HISTORY[:1], [])]
+    assert e.value.status == 429 and not e.value.retryable   # fail over at once, don't wait
+
     def down(req):
         raise httpx.ConnectError("no route")
     with pytest.raises(ProviderError) as e:

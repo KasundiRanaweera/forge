@@ -23,7 +23,7 @@ from forge.core.types import Decision
 from forge.policy.interface import Rule, Scope
 
 EDIT_FAMILY = {"Edit", "Write", "MultiEdit"}
-READ_FAMILY = {"Read", "Glob", "Grep", "LS"}
+READ_FAMILY = {"Read", "Glob", "Grep", "LS", "CodeSearch"}
 
 
 def parse_rule(text: str, decision: Decision, scope: Scope) -> Rule:

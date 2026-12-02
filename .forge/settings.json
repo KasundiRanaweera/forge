@@ -1,7 +1,8 @@
 {
   "permissionMode": "ask",
   "permissions": {
-    "allow": ["Read", "Glob", "Grep", "Bash(git status:*)", "Bash(git diff:*)", "Bash(pytest:*)"],
+    "allow": ["Read", "Glob", "Grep", "Bash(git status:*)", "Bash(git diff:*)", "Bash(pytest:*)",
+              "Bash(uv run pytest:*)", "Bash(uv run ruff check:*)", "Bash(uv run mypy:*)"],
     "ask": ["Edit(src/**)", "Bash(git commit:*)"],
     "deny": ["Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(rm -rf:*)", "Read(.env)", "Read(**/*.pem)"]
   },

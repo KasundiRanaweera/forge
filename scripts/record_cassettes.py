@@ -3,6 +3,10 @@
     uv run python scripts/record_cassettes.py                    # REAL model (needs an API key)
     uv run python scripts/record_cassettes.py --model openai:gpt-4.1
     uv run python scripts/record_cassettes.py --synthetic        # scripted model, no key
+    uv run python scripts/record_cassettes.py --report           # cache-hit report only
+
+After a real recording, the prompt-cache hit rate per scenario (FR-08, target >= 60%) is
+written to docs/cache-results.md: cached input tokens / all input tokens, over every model call.
 
 Each scenario runs `forge -p` headless in a fresh copy of its repo with recording switched on,
 then checks the result. A cassette is only saved if the scenario succeeded.
@@ -68,12 +72,64 @@ def record(scenario, model: str | None, synthetic: bool) -> tuple[bool, str]:  #
     return True, f"ok, ${cost:.4f}"
 
 
+def cache_stats(path: Path) -> tuple[int, int, int, int]:
+    """(model calls, uncached input, cached input, output) summed over a cassette."""
+    calls = fresh = cached = out = 0
+    for line in path.read_text(encoding="utf-8").splitlines():
+        rec = json.loads(line)
+        if rec.get("type") != "call":
+            continue
+        calls += 1
+        for ev in rec["events"]:
+            if ev.get("kind") == "done" and ev.get("usage"):
+                i, o, r, _w = ev["usage"]
+                fresh, cached, out = fresh + i, cached + r, out + o
+    return calls, fresh, cached, out
+
+
+def write_report() -> float:
+    rows, all_fresh, all_cached = [], 0, 0
+    meta = {}
+    for s in SCENARIOS:
+        path = CASSETTES / f"{s.name}.jsonl"
+        if not path.exists():
+            continue
+        meta = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+        calls, fresh, cached, out = cache_stats(path)
+        total = fresh + cached
+        all_fresh, all_cached = all_fresh + fresh, all_cached + cached
+        rows.append(f"| {s.name} | {calls} | {total:,} | {cached:,} | {out:,} | "
+                    f"{100 * cached / total if total else 0:.1f}% |")
+    rate = 100 * all_cached / (all_fresh + all_cached) if all_fresh + all_cached else 0.0
+    if meta.get("provider") == "ollama":  # Ollama reuses its cache but doesn't report cached tokens
+        print("recorded with Ollama: it doesn't report cached tokens, so no cache-hit report "
+              "(measure FR-08 with OpenAI or Groq)")
+        return rate
+    text = ["# FORGE: prompt-cache results (FR-08)", "",
+            f"Recorded {meta.get('recorded_at', '?')} with provider `{meta.get('provider', '?')}`"
+            + (" (SYNTHETIC: not a real model)" if meta.get("synthetic") else "") + ".", "",
+            "Cache-hit rate = cached input tokens / all input tokens, over every model call.", "",
+            "| Scenario | Model calls | Input tokens | Cached | Output tokens | Cache hits |",
+            "|---|---|---|---|---|---|", *rows, "",
+            f"**Overall cache-hit rate: {rate:.1f}%** (target >= 60%).", "",
+            "The prompt prefix (system prompt, tools, environment, skills, memory) never changes "
+            "within a session, so every call after the first can reuse it. Providers only cache "
+            "prefixes of 1,024+ tokens, so the very first call of a session is always a miss."]
+    (ROOT / "docs" / "cache-results.md").write_text("\n".join(text) + "\n", encoding="utf-8")
+    print(f"cache-hit rate {rate:.1f}% -> docs/cache-results.md")
+    return rate
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("names", nargs="*", help="scenario names (default: all)")
     ap.add_argument("--model", help="model spec, e.g. anthropic:claude-sonnet-4-5")
     ap.add_argument("--synthetic", action="store_true", help="use the scripted model (no API key)")
+    ap.add_argument("--report", action="store_true", help="only write docs/cache-results.md")
     a = ap.parse_args()
+    if a.report:
+        write_report()
+        return 0
     failed = 0
     for s in SCENARIOS:
         if a.names and s.name not in a.names:
@@ -81,6 +137,8 @@ def main() -> int:
         ok, msg = record(s, a.model, a.synthetic)
         failed += not ok
         print(f"{'✓' if ok else '✗'} {s.name}: {msg}")
+    if not a.synthetic and failed < sum(1 for s in SCENARIOS if not a.names or s.name in a.names):
+        write_report()  # only when at least one real cassette was recorded
     return 1 if failed else 0
 
 

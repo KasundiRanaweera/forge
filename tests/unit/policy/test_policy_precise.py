@@ -285,3 +285,10 @@ def test_web_fetch_rules(eng):
     assert eng.check("WebFetch", {"url": "https://pypi.org/x"}).decision == D.ALLOW
     assert eng.check("WebFetch", {"url": "https://evil.com/x"}).decision != D.ALLOW
     assert eng.check("WebFetch", {"url": ""}).decision != D.ALLOW
+
+
+def test_code_search_is_read_only(eng):
+    """Found on the first real (Ollama) run: CodeSearch asked for approval like a write."""
+    for mode in (M.ASK, M.ACCEPT_EDITS, M.PLAN):
+        eng.set_mode(mode)
+        assert eng.check("CodeSearch", {"query": "divide"}).decision == D.ALLOW

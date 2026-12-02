@@ -90,7 +90,11 @@ class OpenAIProvider:
                         slot["args"] += tc.function.arguments or ""
         except openai.APIStatusError as e:
             ra = e.response.headers.get("retry-after") if e.response is not None else None
-            raise ProviderError(str(e), e.status_code, e.status_code in (408, 409, 429) or e.status_code >= 500,
+            # 429 "insufficient_quota" (no credits) won't fix itself by waiting: not retryable,
+            # so the router fails over to the next provider at once instead of retrying 4x.
+            no_credit = "insufficient_quota" in str(e) or "credit_balance" in str(e)
+            retryable = not no_credit and (e.status_code in (408, 409, 429) or e.status_code >= 500)
+            raise ProviderError(str(e), e.status_code, retryable,
                                 float(ra) if ra and ra.replace(".", "", 1).isdigit() else None) from e
         except openai.APIConnectionError as e:
             raise ProviderError(str(e), None, True) from e
