@@ -123,7 +123,8 @@ def test_esc_watcher_detects_bare_esc_but_not_arrow_keys(monkeypatch):
             time.sleep(0.05)
         assert len(hits) == 1
         with w.paused():
-            os.write(master, b"\x1b")     # while paused (user is typing an answer): ignored
+            os.write(master, b"\x1b\n")  # input typed while paused belongs to the prompt
+            assert stdin.readline() == "\x1b\n"
             time.sleep(0.2)
         assert len(hits) == 1
     finally:

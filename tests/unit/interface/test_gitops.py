@@ -56,7 +56,7 @@ def test_push_never_forces_and_only_forge_branches(git_ws, remote):
     (git_ws / "f.txt").write_text("1")
     g.commit("one")
     g.push(b)
-    assert git(remote, "branch", "--list", b).strip("* ") == b
+    assert git(git_ws, "--git-dir", str(remote), "branch", "--list", b).strip("* ") == b
     # A rewritten history must NOT overwrite the remote: push is rejected, not forced.
     git(git_ws, "reset", "-q", "--hard", "HEAD~1")
     (git_ws / "g.txt").write_text("2")

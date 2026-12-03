@@ -737,3 +737,18 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
   a circuit breaker skips a dead provider for 60 s.
 - *How do you keep the cost per task low?* A cheap strong model, prompt caching (cached input
   costs 10% on OpenAI), compaction at 80% of context, and a hard budget cap.
+
+### Windows verification — 3 Dec 2026
+- `uv run ruff check .` passes. After fixing the Git push test's bare-repository check, the full
+  offline suite passes: 765 passed, 3 skipped, 94% coverage on Python 3.14.5.
+- That failure was in the test's check, not FORGE's push: it ran `git branch` inside a bare remote
+  repository. A bare repository has no working tree, so the test now asks Git to read that repo's
+  refs with `--git-dir`.
+- The latest GitHub Actions run still has one failure: the macOS 3.13 Esc-watcher test wrote an
+  Escape key while paused but did not simulate the prompt consuming it. The test now simulates
+  prompt input; this POSIX-only test is skipped on Windows, so the next macOS CI run must verify it.
+- `uv run mypy src` currently reports 39 errors across 19 files. This is separate from the test
+  failure and needs its own review; don't hide it by weakening the type checks.
+- The D4 trial currently has 5 tasks and cost about $0.50 total. Three runs stopped normally; one
+  reached the turn limit and one reached the token limit with no patch. Grade these before paying
+  to run more tasks.
