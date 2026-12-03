@@ -705,6 +705,26 @@ uv run forge --replay                       # replay your last session
   - *Viva:* "Why not just log it as a failure?" Because it isn't FORGE failing the task. Nothing
     ran, so counting it would make the resolve rate wrong.
 
+- **CI red since the OpenAI cassettes: Grep gave different answers with and without ripgrep.**
+  - *Symptom:* `test_scenario_replays_offline[bugfix]` passed on this laptop but failed on all
+    6 CI jobs: "requests differ from the recording at calls [7 … 13]".
+  - *Cause:* this laptop has no `rg`, so Grep used FORGE's pure-Python fallback; CI installs `rg`.
+    In the recording the model called Grep with `type: "text"` and `glob: "**/*.py"`. Real ripgrep
+    says "unrecognized file type: text" (an error). The fallback **ignored `type`**, and its glob
+    check missed files at the top level, so it said "No matches found" (ok). The replay test
+    compares each tool result's ok/error, so from call 7 on everything differed.
+  - *Fix (the root cause, in the shared code):* the fallback now behaves like ripgrep. Globs match
+    like `rg -g` (`**/` also matches the top folder), `type` really filters (common types: py,
+    ts, go, …), and an unknown type is the same `GREP_FAILED` error. Glob's fallback uses the
+    same matching. New test `test_grep_filters_agree_with_ripgrep` runs on **both** backends.
+  - The `bugfix` cassette was recorded with the wrong behaviour, so it was re-recorded with
+    gpt-5-mini ($0.003). Cache-hit rate over the 3 scenarios: 83.7% (target ≥ 60%).
+  - Also fixed: the recorder and the SWE-bench runner crashed when printing ✓/✗ on a Windows
+    console (cp1252). Both now print UTF-8.
+  - *Viva:* "Why have a fallback at all?" So FORGE still works on a machine without ripgrep.
+    But two backends for one tool **must give the same answers**, or behaviour depends on the
+    machine. The test runs every Grep check against both.
+
 **Set the keys (PowerShell, current window only; never commit them, never paste them in chat):**
 ```powershell
 $env:OPENAI_API_KEY = "sk-..."

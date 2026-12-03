@@ -145,4 +145,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]  # Windows console is cp1252: ✓/✗ crashed
     raise SystemExit(main())

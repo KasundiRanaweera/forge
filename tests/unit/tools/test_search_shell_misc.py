@@ -34,6 +34,19 @@ async def test_grep_modes(ctx, ws, grep_backend):
     assert (await g.run({"pattern": "nomatch123"}, ctx, "5")).content == "No matches found."
 
 
+async def test_grep_filters_agree_with_ripgrep(ctx, ws, grep_backend):
+    """The Python fallback must answer like ripgrep, or cassettes recorded without rg break on CI."""
+    (ws / "top.py").write_text("x = 'hello'\n")
+    g = GrepTool()
+    hits = (await g.run({"pattern": "hello", "glob": "**/*.py"}, ctx, "1")).content
+    assert hits.endswith("top.py") and "README" not in hits  # '**/' also matches the root folder
+    assert (await g.run({"pattern": "hello", "type": "py"}, ctx, "2")).content.endswith("top.py")
+    assert (await g.run({"pattern": "hello", "type": "md"}, ctx, "3")).content.endswith("README.md")
+    r = await g.run({"pattern": "hello", "type": "text"}, ctx, "4")  # not a ripgrep type
+    assert not r.ok and r.error.code == "GREP_FAILED"
+    assert (await GlobTool().run({"pattern": "**/*.py"}, ctx, "5")).content.count(".py") == 2
+
+
 def content_count(r):
     return int(r.content.rsplit(":", 1)[1])
 

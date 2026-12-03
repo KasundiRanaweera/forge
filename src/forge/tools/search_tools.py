@@ -45,6 +45,20 @@ def _is_secret_name(name: str) -> bool:
         (".example", ".sample", ".template"))
 
 
+def _glob_match(rel: str, pattern: str) -> bool:
+    """Like ripgrep's -g: a pattern without '/' matches the file name; '**/' also matches no folder."""
+    if "/" not in pattern:
+        return fnmatch.fnmatch(rel.rsplit("/", 1)[-1], pattern)
+    return fnmatch.fnmatch(rel, pattern) or (pattern.startswith("**/") and _glob_match(rel, pattern[3:]))
+
+
+# shortcut: only common ripgrep types (`rg --type-list` has ~600); add more if a model needs them
+_TYPES = {"py": "*.py *.pyi", "js": "*.js *.jsx *.mjs *.cjs", "ts": "*.ts *.tsx *.mts *.cts",
+          "go": "*.go", "rust": "*.rs", "java": "*.java", "c": "*.c *.h", "cpp": "*.cpp *.cc *.cxx *.hpp *.hh *.h",
+          "md": "*.md *.markdown", "markdown": "*.md *.markdown", "json": "*.json", "yaml": "*.yaml *.yml",
+          "toml": "*.toml", "txt": "*.txt", "html": "*.html *.htm", "css": "*.css", "sh": "*.sh *.bash"}
+
+
 def _walk(base: Path) -> list[Path]:
     files = []
     for dirpath, dirnames, filenames in os.walk(base):
@@ -86,9 +100,7 @@ class GlobTool(Tool):
                                  "Check the glob syntax.")
             paths = [base / line for line in out.splitlines() if line]
         else:
-            paths = [p for p in _walk(base)
-                     if fnmatch.fnmatch(p.relative_to(base).as_posix(), pattern)
-                     or fnmatch.fnmatch(p.name, pattern)]
+            paths = [p for p in _walk(base) if _glob_match(p.relative_to(base).as_posix(), pattern)]
         paths.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
         if not paths:
             return self.ok(call_id, "No files found.")
@@ -159,6 +171,9 @@ class GrepTool(Tool):
                                  "Check the regex syntax (ripgrep / Rust regex).")
             lines = out.splitlines()
         else:
+            if args.get("type") and args["type"] not in _TYPES:  # same answer as real ripgrep
+                return self.fail(call_id, "GREP_FAILED", f"unrecognized file type: {args['type']}",
+                                 f"Use a glob, or one of these types: {', '.join(_TYPES)}.")
             try:
                 lines = self._python_grep(base, args, mode)
             except re.error as e:
@@ -176,8 +191,12 @@ class GrepTool(Tool):
         rx = re.compile(args["pattern"], flags)
         files = [base] if base.is_file() else _walk(base)
         out: list[str] = []
+        types = _TYPES[args["type"]].split() if args.get("type") else []
         for f in files:
-            if args.get("glob") and not fnmatch.fnmatch(f.name, args["glob"]):
+            rel = f.name if f == base else f.relative_to(base).as_posix()
+            if args.get("glob") and not _glob_match(rel, args["glob"]):
+                continue
+            if types and not any(fnmatch.fnmatch(f.name, t) for t in types):
                 continue
             try:
                 text = f.read_text("utf-8")
