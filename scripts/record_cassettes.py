@@ -101,7 +101,7 @@ def write_report() -> float:
         calls, fresh, cached, out = cache_stats(path)
         total = fresh + cached
         all_fresh, all_cached = all_fresh + fresh, all_cached + cached
-        rows.append(f"| {s.name} | {calls} | {total:,} | {cached:,} | {out:,} | "
+        rows.append(f"| {s.name} | `{this.get('provider', '?')}` | {calls} | {total:,} | {cached:,} | {out:,} | "
                     f"{100 * cached / total if total else 0:.1f}% |")
     rate = 100 * all_cached / (all_fresh + all_cached) if all_fresh + all_cached else 0.0
     if meta.get("provider") == "ollama":  # Ollama reuses its cache but doesn't report cached tokens
@@ -109,11 +109,10 @@ def write_report() -> float:
               "(measure FR-08 with OpenAI or Groq)")
         return rate
     text = ["# FORGE: prompt-cache results (FR-08)", "",
-            f"Recorded {meta.get('recorded_at', '?')} with provider `{meta.get('provider', '?')}`"
-            + (" (SYNTHETIC: not a real model)" if meta.get("synthetic") else "") + ".", "",
+            f"Last recorded {meta.get('recorded_at', '?')}. Synthetic cassettes are left out.", "",
             "Cache-hit rate = cached input tokens / all input tokens, over every model call.", "",
-            "| Scenario | Model calls | Input tokens | Cached | Output tokens | Cache hits |",
-            "|---|---|---|---|---|---|", *rows, "",
+            "| Scenario | Provider | Model calls | Input tokens | Cached | Output tokens | Cache hits |",
+            "|---|---|---|---|---|---|---|", *rows, "",
             f"**Overall cache-hit rate: {rate:.1f}%** (target >= 60%).", "",
             "The prompt prefix (system prompt, tools, environment, skills, memory) never changes "
             "within a session, so every call after the first can reuse it. Providers only cache "
