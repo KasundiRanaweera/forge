@@ -21,22 +21,30 @@
   sandbox, state, llm).
 - `tests/`: unit, integration (cassettes), chaos, perf, redteam.
 
-## Status (1 Dec 2026)
+## Status (2 Dec 2026)
 - Done: Steps 1–4 and Step 5A (FR-01 to FR-17).
-  - 752 tests; coverage 94% on Linux, 92% on Windows.
-  - Mutation score 89.1% of 2,645 checked mutants.
-  - Red team: 0 breaches out of 45 attacks.
-- **Open:** GitHub Actions CI fails only on Windows (run 46630965327). Ubuntu and macOS pass.
-  Find out why with `gh run view 46630965327 --log-failed`.
-- Next, Step 5B:
-  1. Get a real API key; re-record the cassettes with `uv run python scripts/record_cassettes.py`
-     (the current ones are synthetic).
-  2. Measure the prompt-cache hit rate (target ≥ 60%).
-  3. Benchmarks for D4: NDV-Bench readiness (≥ 65%) and a 50-task SWE-bench Verified sample
-     (≥ 35%), with mean cost ≤ $0.60 per task.
-  4. D5 technical report (≤ 40 pages).
-  5. D6 demo video plan (10 minutes).
-  6. Viva preparation.
+  - 760 tests; coverage 94%; mutation score 89.1%; red team 0/45 breaches.
+  - CI green on Ubuntu, macOS and Windows.
+- Step 5B so far (details in docs/STEPS.md, section "Step 5B"):
+  - Providers: `openai:gpt-5-mini` (main; account currently has NO credit),
+    `groq:openai/gpt-oss-120b` (fast tier + failover; free tier, 8,000 tokens/min limit),
+    `ollama:llama3.1:8b` (local; free; too weak for real tasks, so practice only).
+    Keys come from env vars `OPENAI_API_KEY` / `GROQ_API_KEY`; never write them to files.
+  - Failover OpenAI → Groq already worked for real (trace `.forge/traces/20261201-180005*`).
+  - Real Groq cassettes recorded: feature_plan, rename (bugfix being re-recorded).
+  - Cache-hit rate on Groq: 25–36% (Groq caching is best-effort). FR-08 needs ≥ 60%: expected to
+    need OpenAI (FORGE sends `prompt_cache_key`). Report: `docs/cache-results.md`.
+  - Bugs found by real models and fixed: missing-key crash, CodeSearch needing approval,
+    invented tool names crashing on Groq, rate-limit wait not read, no-credit retries.
+- Next:
+  1. Finish cassettes; get FR-08 ≥ 60% evidence (likely OpenAI with ~$10 credit).
+  2. D4 benchmarks: 50-task SWE-bench Verified sample (≥ 35%) + NDV-Bench readiness runs
+     (Python/TypeScript/Go repos, headless), mean cost ≤ $0.60/task at list price.
+  3. D5 technical report (≤ 40 pages), with chapters following the grading table (see brief §11).
+  4. D6 demo video script (10 minutes).
+  5. Viva preparation (Q&A in docs/STEPS.md).
+- Brief: due Tue 08 Dec 2026, 1:00 PM SLST. The brief gives only "40 pages or fewer" for D5 and
+  "10 minutes" for D6. There's no template.
 
 ## How to work
 - Python 3.12+ with `uv`. Commands: `uv run pytest -q`, `uv run ruff check .`, `uv run mypy src`.

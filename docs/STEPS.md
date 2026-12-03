@@ -657,6 +657,24 @@ uv run forge --replay                       # replay your last session
   key there was fatal. Now any model whose key is missing is skipped, ending at the main model.
   Text mode also prints *why* a run failed instead of exiting silently.
 
+- **Found on the first real Groq recording:**
+  - The model called `glob` instead of `Glob`. Groq rejects that on its server and stops the
+    reply, and FORGE crashed. Now FORGE turns it into a normal tool call, so the model gets an
+    `UNKNOWN_TOOL` error listing the real tools and corrects itself. Other mid-reply server
+    errors become a retryable provider error instead of a crash.
+  - The test repos only allowed one exact test command, so `pytest -q` was refused in headless
+    mode. They now allow every normal way of running pytest, as a user would.
+
+- **First real cache measurement (Groq):** 25% overall; rename reached 35.7%, and some calls
+  had 90%+ of the prompt cached. FORGE's prefix doesn't change between calls (we checked), so
+  the misses are on Groq's side: its caching is "best effort", and requests land on different
+  servers. To improve this:
+  - For OpenAI, FORGE now sends `prompt_cache_key` (a hash of the system prompt + tools), so
+    calls from one session go to the same cache servers.
+  - The report ignores synthetic cassettes.
+  - Groq's free tier allows 8,000 tokens per minute. FORGE now reads the "try again in 8s" from
+    Groq's error message and waits that long before retrying.
+
 **Set the keys (PowerShell, current window only; never commit them, never paste them in chat):**
 ```powershell
 $env:OPENAI_API_KEY = "sk-..."

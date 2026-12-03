@@ -64,7 +64,8 @@ def build_calc(root: Path, buggy: bool = True) -> None:
     (root / "conftest.py").write_text("import sys, os\nsys.path.insert(0, os.path.dirname(__file__))\n")
     (root / ".forge").mkdir()
     (root / ".forge" / "settings.json").write_text(json.dumps({
-        "permissions": {"allow": [f"Bash({PYTEST}:*)"]},
+        # what a user would allow for a Python repo: any way of running the tests
+        "permissions": {"allow": [f"Bash({PYTEST}:*)", "Bash(pytest:*)", "Bash(python -m pytest:*)"]},
         "verify": {"commands": [{"name": "test", "command": PYTEST}]}}))
     for args in (["init", "-q", "-b", "main"], ["add", "-A"],
                  ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]):

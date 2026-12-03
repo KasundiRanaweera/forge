@@ -2,8 +2,10 @@
 automatically, so keeping the prefix stable (ADR-006) is all that is needed for cache hits."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -65,9 +67,17 @@ class OpenAIProvider:
         usage = Usage()
         finish = ""
         try:
+            extra: dict[str, Any] = {}
+            if self.name == "openai":
+                # Requests with the same key go to the same cache servers, which raises the
+                # prompt-cache hit rate (FR-08). Our prefix (system prompt + tools) is stable per
+                # session, so its hash is a good key. Not sent to other OpenAI-compatible APIs.
+                extra["prompt_cache_key"] = "forge-" + hashlib.sha256(
+                    (system + json.dumps(tools, sort_keys=True)).encode()).hexdigest()[:16]
             resp = await self.client.chat.completions.create(
                 model=model, messages=to_openai(system, messages), tools=_tools(tools) or None,
-                max_completion_tokens=max_tokens, stream=True, stream_options={"include_usage": True})
+                max_completion_tokens=max_tokens, stream=True, stream_options={"include_usage": True},
+                **extra)
             async for chunk in resp:
                 if chunk.usage:
                     cached = getattr(getattr(chunk.usage, "prompt_tokens_details", None),
@@ -94,9 +104,23 @@ class OpenAIProvider:
             # so the router fails over to the next provider at once instead of retrying 4x.
             no_credit = "insufficient_quota" in str(e) or "credit_balance" in str(e)
             retryable = not no_credit and (e.status_code in (408, 409, 429) or e.status_code >= 500)
-            raise ProviderError(str(e), e.status_code, retryable,
-                                float(ra) if ra and ra.replace(".", "", 1).isdigit() else None) from e
+            wait = float(ra) if ra and ra.replace(".", "", 1).isdigit() else None
+            if wait is None:  # Groq puts the wait in the message: "Please try again in 8.025s"
+                m = re.search(r"try again in ([0-9.]+)s", str(e))
+                wait = float(m.group(1)) if m else None
+            raise ProviderError(str(e), e.status_code, retryable, wait) from e
         except openai.APIConnectionError as e:
+            raise ProviderError(str(e), None, True) from e
+        except openai.APIError as e:  # an error sent inside the stream (no HTTP status)
+            bad_tool = re.search(r"attempted to call tool '([^']+)'", str(e))
+            if bad_tool:
+                # Groq checks tool names on its server and aborts the stream when the model invents
+                # one (e.g. 'glob' for 'Glob'). Hand it to FORGE as a normal tool call instead, so the
+                # runtime answers UNKNOWN_TOOL with the list of real tools and the model corrects itself.
+                yield StreamEvent("tool_call", tool_call=ToolCall(
+                    f"invalid_{len(calls)}", bad_tool.group(1), {}))
+                yield StreamEvent("done", usage=usage, stop_reason="tool_calls")
+                return
             raise ProviderError(str(e), None, True) from e
         for i in sorted(calls):
             c = calls[i]

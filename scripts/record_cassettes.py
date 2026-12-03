@@ -94,7 +94,10 @@ def write_report() -> float:
         path = CASSETTES / f"{s.name}.jsonl"
         if not path.exists():
             continue
-        meta = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+        this = json.loads(path.read_text(encoding="utf-8").splitlines()[0])
+        if this.get("synthetic"):
+            continue  # scripted, not a real model: says nothing about caching
+        meta = this
         calls, fresh, cached, out = cache_stats(path)
         total = fresh + cached
         all_fresh, all_cached = all_fresh + fresh, all_cached + cached

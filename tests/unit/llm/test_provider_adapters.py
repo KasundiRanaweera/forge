@@ -156,6 +156,24 @@ async def test_openai_stream_and_request_shape():
     assert body["messages"][2]["tool_calls"][0]["function"]["name"] == "Read"
     assert body["messages"][3]["role"] == "tool" and body["messages"][4]["role"] == "user"  # image follow-up
     assert body["stream_options"] == {"include_usage": True} and body["tools"][0]["type"] == "function"
+    key = body["prompt_cache_key"]  # same prefix -> same key -> same cache servers (FR-08)
+    assert key.startswith("forge-") and len(key) == 22
+    [e async for e in openai_with(handler).stream("gpt-4.1", "SYS", HISTORY[:1], TOOLS)]
+    assert seen["body"]["prompt_cache_key"] == key
+    [e async for e in openai_with(handler).stream("gpt-4.1", "OTHER", HISTORY[:1], TOOLS)]
+    assert seen["body"]["prompt_cache_key"] != key
+    groq = openai_with(handler)
+    groq.name = "groq"
+    [e async for e in groq.stream("m", "SYS", HISTORY[:1], TOOLS)]
+    assert "prompt_cache_key" not in seen["body"]   # only sent to OpenAI itself
+
+
+async def test_rate_limit_wait_is_read_from_groq_message():
+    msg = {"error": {"message": "Rate limit reached ... Please try again in 8.025s. Need more tokens?",
+                     "type": "tokens", "code": "rate_limit_exceeded"}}
+    with pytest.raises(ProviderError) as e:
+        [ev async for ev in openai_with(lambda r: httpx.Response(429, json=msg)).stream("m", "s", HISTORY[:1], [])]
+    assert e.value.retryable and e.value.retry_after == 8.025
 
 
 class FakeEncoding:
@@ -261,3 +279,24 @@ def test_missing_key_falls_back_to_the_main_model():
     env.default_model = "openai:gpt-5-mini"
     with pytest.raises(ProviderError, match="groq:openai/gpt-oss-120b"):
         routed_provider(env, "main", "groq:openai/gpt-oss-120b", lambda e: None)
+
+
+async def test_groq_invented_tool_name_becomes_a_normal_unknown_tool_call():
+    """Groq aborts the stream when the model calls a tool that wasn't offered ('glob' for 'Glob').
+    Found on the first real Groq run: it crashed FORGE. Now the model gets UNKNOWN_TOOL and retries."""
+    body = ('data: {"id":"1","object":"chat.completion.chunk","created":1,"model":"m","choices":'
+            '[{"index":0,"delta":{"content":"Let me look."},"finish_reason":null}]}\n\n'
+            'data: {"error":{"message":"Tool call validation failed: attempted to call tool '
+            '\'glob\' which was not in request.tools","type":"invalid_request_error"}}\n\n')
+
+    def handler(req):
+        return httpx.Response(200, content=body.encode(), headers={"content-type": "text/event-stream"})
+    events = [e async for e in openai_with(handler).stream("m", "s", HISTORY[:1], TOOLS)]
+    assert [e.kind for e in events] == ["text", "tool_call", "done"]
+    assert events[1].tool_call.name == "glob" and events[1].tool_call.arguments == {}
+
+    other = 'data: {"error":{"message":"server hiccup","type":"server_error"}}\n\n'
+    with pytest.raises(ProviderError) as e:
+        [ev async for ev in openai_with(lambda r: httpx.Response(
+            200, content=other.encode(), headers={"content-type": "text/event-stream"})).stream("m", "s", HISTORY[:1], [])]
+    assert e.value.retryable and e.value.status is None
