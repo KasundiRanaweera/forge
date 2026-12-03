@@ -689,6 +689,22 @@ uv run forge --replay                       # replay your last session
 - **Grading:** SWE-bench's own cloud evaluator `sb-cli` decides which patches really fix the
   issue, so no Docker is needed. `--report` turns its result into `docs/benchmark-results.md`.
 
+- **`.env` support:** FORGE loads API keys from a `.env` file in the folder it runs in
+  (`src/forge/core/dotenv.py`). Copy `.env.example` to `.env` and fill it in.
+  - `.env` is git-ignored, and FORGE's policy stops the agent from reading it.
+  - Only the 4 API-key names are read. A hostile repo's `.env` must not be able to set e.g.
+    `OPENAI_BASE_URL` and send your key to an attacker's server.
+  - A key set in the shell wins over the file.
+
+- **Bug found before the trial run:** with no API key, FORGE stops at once ("OPENAI_API_KEY is
+  not set", exit 2, no JSON). The runner still logged that task as done (cost $0, stop reason
+  `?`), and because the run *resumes* by skipping logged tasks, it would never have been retried.
+  Now, if FORGE gives no JSON result (and didn't time out), the runner prints "setup failed" and
+  doesn't log the task, so the next run tries it again. Test:
+  `test_forge_that_never_starts_is_not_logged`.
+  - *Viva:* "Why not just log it as a failure?" Because it isn't FORGE failing the task. Nothing
+    ran, so counting it would make the resolve rate wrong.
+
 **Set the keys (PowerShell, current window only; never commit them, never paste them in chat):**
 ```powershell
 $env:OPENAI_API_KEY = "sk-..."

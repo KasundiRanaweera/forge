@@ -6,6 +6,7 @@ htmlcov/
 .mutmut-cache
 .env
 .env.*
+!.env.example
 .forge/sessions/
 .forge/checkpoints/
 .forge/outputs/

@@ -75,6 +75,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    from forge.core.dotenv import load_dotenv
+    load_dotenv(Path.cwd() / ".env")  # API keys only; a key set in the shell wins
     if args.permission_mode == PermissionMode.BYPASS.value:
         from forge.sandbox.detect import running_in_container
         if not running_in_container():

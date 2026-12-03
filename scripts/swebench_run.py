@@ -134,9 +134,9 @@ def run_task(task: dict, model: str, max_cost: float, timeout_s: int) -> dict:
     try:
         r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=timeout_s,
                            encoding="utf-8", errors="replace")
-        out, code = r.stdout, r.returncode
+        out, code, err = r.stdout, r.returncode, r.stderr or ""
     except subprocess.TimeoutExpired as e:
-        out, code = (e.stdout or "") if isinstance(e.stdout, str) else "", -1
+        out, code, err = (e.stdout or "") if isinstance(e.stdout, str) else "", -1, ""
     result: dict = {}
     for line in reversed(out.strip().splitlines()):
         try:
@@ -144,6 +144,9 @@ def run_task(task: dict, model: str, max_cost: float, timeout_s: int) -> dict:
             break
         except json.JSONDecodeError:
             continue
+    if not result and code != -1:
+        # FORGE never started (e.g. missing API key): don't log it, or resume would skip it forever
+        raise RuntimeError(f"forge exited {code}: {err.strip()[-300:]}")
     return {"instance_id": task["instance_id"], "repo": task["repo"], "model": model,
             "exit_code": code, "stop_reason": result.get("stop_reason", "timeout" if code == -1 else "?"),
             "cost_usd": result.get("cost_usd", 0.0), "seconds": round(time.monotonic() - started, 1),
@@ -205,6 +208,9 @@ def main() -> int:
     ap.add_argument("--predictions", action="store_true", help="only write predictions.json")
     ap.add_argument("--report", type=Path, help="sb-cli report JSON -> docs/benchmark-results.md")
     a = ap.parse_args()
+    sys.path.insert(0, str(ROOT / "src"))
+    from forge.core.dotenv import load_dotenv
+    load_dotenv(ROOT / ".env")  # the FORGE subprocesses inherit these keys
     if a.report:
         write_report(a.report)
         return 0

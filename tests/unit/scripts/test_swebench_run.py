@@ -78,6 +78,16 @@ def test_run_task_with_a_fake_forge(sb, monkeypatch):
     assert "**1/1 = 100.0%**" in md and "$0.012" in md
 
 
+def test_forge_that_never_starts_is_not_logged(sb, monkeypatch):
+    """No JSON result (e.g. missing API key) must raise, so the task is retried on resume."""
+    mod, task = sb
+    real = subprocess.run
+    monkeypatch.setattr(mod.subprocess, "run", lambda cmd, *a, **k: subprocess.CompletedProcess(
+        cmd, 2, "", "forge: OPENAI_API_KEY is not set\n") if cmd[0] == sys.executable else real(cmd, *a, **k))
+    with pytest.raises(RuntimeError, match="OPENAI_API_KEY is not set"):
+        mod.run_task(task, "openai:gpt-5-mini", 0.5, 60)
+
+
 def test_sample_is_fixed(sb):
     mod, _ = sb
     tasks = {f"t{i}": {} for i in range(500)}
