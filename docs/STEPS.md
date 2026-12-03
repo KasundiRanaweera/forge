@@ -675,6 +675,20 @@ uv run forge --replay                       # replay your last session
   - Groq's free tier allows 8,000 tokens per minute. FORGE now reads the "try again in 8s" from
     Groq's error message and waits that long before retrying.
 
+- **FR-08 done (OpenAI):** with `prompt_cache_key`, gpt-5-mini cached **84.4%** of input tokens
+  over the 3 real scenarios (target ≥ 60%). Only the first call of a session, and the one call
+  after leaving plan mode (the system prompt changes once), are misses. `docs/cache-results.md`.
+  The 3 cassettes cost about $0.015 in total.
+
+### 5B.2 D4: SWE-bench Verified sample — `scripts/swebench_run.py`
+- **What:** a fixed 50-task sample of SWE-bench Verified (seed 2026, `benchmarks/swebench/sample.txt`).
+- **How:** for each task, the GitHub repo is checked out at the task's base commit (in
+  `~/forge-bench`, outside this repo). FORGE runs headless with the issue as its goal and a
+  $0.50 cap per task. `git diff` of its changes is the patch. Results go to
+  `benchmarks/swebench/results.jsonl`, and the run resumes if stopped.
+- **Grading:** SWE-bench's own cloud evaluator `sb-cli` decides which patches really fix the
+  issue, so no Docker is needed. `--report` turns its result into `docs/benchmark-results.md`.
+
 **Set the keys (PowerShell, current window only; never commit them, never paste them in chat):**
 ```powershell
 $env:OPENAI_API_KEY = "sk-..."

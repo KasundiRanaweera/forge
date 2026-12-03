@@ -21,30 +21,27 @@
   sandbox, state, llm).
 - `tests/`: unit, integration (cassettes), chaos, perf, redteam.
 
-## Status (2 Dec 2026)
-- Done: Steps 1–4 and Step 5A (FR-01 to FR-17).
-  - 760 tests; coverage 94%; mutation score 89.1%; red team 0/45 breaches.
-  - CI green on Ubuntu, macOS and Windows.
-- Step 5B so far (details in docs/STEPS.md, section "Step 5B"):
-  - Providers: `openai:gpt-5-mini` (main; account currently has NO credit),
-    `groq:openai/gpt-oss-120b` (fast tier + failover; free tier, 8,000 tokens/min limit),
-    `ollama:llama3.1:8b` (local; free; too weak for real tasks, so practice only).
-    Keys come from env vars `OPENAI_API_KEY` / `GROQ_API_KEY`; never write them to files.
-  - Failover OpenAI → Groq already worked for real (trace `.forge/traces/20261201-180005*`).
-  - Real Groq cassettes recorded: feature_plan, rename (bugfix being re-recorded).
-  - Cache-hit rate on Groq: 25–36% (Groq caching is best-effort). FR-08 needs ≥ 60%: expected to
-    need OpenAI (FORGE sends `prompt_cache_key`). Report: `docs/cache-results.md`.
-  - Bugs found by real models and fixed: missing-key crash, CodeSearch needing approval,
-    invented tool names crashing on Groq, rate-limit wait not read, no-credit retries.
-- Next:
-  1. Finish cassettes; get FR-08 ≥ 60% evidence (likely OpenAI with ~$10 credit).
-  2. D4 benchmarks: 50-task SWE-bench Verified sample (≥ 35%) + NDV-Bench readiness runs
-     (Python/TypeScript/Go repos, headless), mean cost ≤ $0.60/task at list price.
-  3. D5 technical report (≤ 40 pages), with chapters following the grading table (see brief §11).
-  4. D6 demo video script (10 minutes).
-  5. Viva preparation (Q&A in docs/STEPS.md).
-- Brief: due Tue 08 Dec 2026, 1:00 PM SLST. The brief gives only "40 pages or fewer" for D5 and
-  "10 minutes" for D6. There's no template.
+## Status (3 Dec 2026)
+- Done: Steps 1–4 and Step 5A (FR-01 to FR-17). 763 tests, coverage 94%, mutation 89.1%,
+  red team 0/45, CI green on all 3 operating systems.
+- Step 5B (details in docs/STEPS.md, "Step 5B"):
+  - Providers: `openai:gpt-5-mini` (main; $5 prepaid credit, so spend carefully),
+    `groq:openai/gpt-oss-120b` (fast tier + failover; free tier, 8k tokens/min),
+    `ollama:llama3.1:8b` (local, practice only). Keys are only in env vars, never in files.
+  - Real OpenAI cassettes recorded; **FR-08 done: 84.4% cache hits** (`docs/cache-results.md`).
+  - Failover OpenAI → Groq has happened for real (trace `.forge/traces/20261201-180005*`).
+- **Now: D4 benchmark** with `scripts/swebench_run.py` (read its docstring):
+  1. `uv run python scripts/swebench_run.py --limit 5`: trial run; check cost per task
+     and that patches are produced. Fix problems in FORGE if tasks fail for FORGE reasons.
+  2. Full 50-task run (resumes if stopped), then `--predictions`.
+  3. Grade with `sb-cli` (`pip install sb-cli` or `uv tool install sb-cli`; free API key via
+     `sb-cli gen-api-key <email>`): `sb-cli submit swe-bench_verified test ...` (command printed
+     by `--predictions`), then `--report <report.json>` writes `docs/benchmark-results.md`.
+  4. NDV-Bench readiness: headless runs on small Python, TypeScript and Go repos.
+- Then: D5 technical report (≤ 40 pages, chapters follow the grading table in brief §11),
+  D6 10-minute video script, viva preparation.
+- Budget: keep the mean cost ≤ $0.60/task (target ≤ $0.10 with gpt-5-mini); stop and tell
+  Kasundi before spending more than about $4 in total.
 
 ## How to work
 - Python 3.12+ with `uv`. Commands: `uv run pytest -q`, `uv run ruff check .`, `uv run mypy src`.
