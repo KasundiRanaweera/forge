@@ -197,9 +197,9 @@ def write_report(report_path: Path) -> None:
     mean = sum(costs) / n if n else 0
     text = ["# FORGE: SWE-bench Verified sample (D4)", "",
             f"- Sample: {n} tasks from SWE-bench Verified, drawn with seed {SEED} "
-            f"(`benchmarks/swebench/sample.txt`).",
+            f"(`{(OUT / 'sample.txt').relative_to(ROOT).as_posix()}`).",
             f"- Model: `{next(iter(res.values()))['model'] if res else '?'}`; graded by the official "
-            f"SWE-bench evaluator (report `{report_path.name}`).",
+            f"SWE-bench evaluator (report `{report_path.resolve().as_posix().removeprefix(ROOT.as_posix() + '/')}`).",
             "- The task cap is checked after each model call, so one task can end slightly above it.", "",
             "| Metric | Result | Target |", "|---|---|---|",
             f"| Resolved | **{len(resolved & set(res))}/{n} = {rate:.1f}%** | ≥ 35% |",

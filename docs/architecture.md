@@ -1,6 +1,6 @@
 # FORGE: architecture document
 
-Doc: D2 · Version 0.1 · Author: Kasundi Ranaweera
+Doc: D2 · Version 1.0 · Author: Kasundi Ranaweera
 
 ## 1. Purpose and scope
 
@@ -54,11 +54,11 @@ main runtime flows, and how each functional requirement maps to a layer.
 |---|---|---|---|---|
 | L1 Interface | `forge.interface` | `Frontend`, `ExitCode` | TUI rendering at ≥30 fps, headless stream-json, plan review UI, permission prompts, slash commands | FR-05, FR-14, FR-16 |
 | L2 Orchestrator | `forge.orchestrator` | `AgentLoop`, `SubagentScheduler` | model→tool→observation loop, limits, Esc interrupt, plan mode flow, subagents, merge of parallel writers, self-verification | FR-01, FR-05, FR-06, FR-07, FR-13 |
-| (support) LLM | `forge.llm` | `Provider`, `ModelRouter` | Anthropic + OpenAI-compatible adapters, per-role model choice, retry with jittered backoff, failover | FR-15 | implemented |
+| (support) LLM | `forge.llm` | `Provider`, `ModelRouter` | Anthropic + OpenAI-compatible adapters, per-role model choice, retry with jittered backoff, failover | FR-15 |
 | L3 Tool Runtime | `forge.tools` | `Tool`, `ToolRegistry` | 15+ typed tools with JSON Schema, parallel dispatch of concurrency-safe tools, cancellation, structured errors, stale-write guard, MCP client/server | FR-02, FR-03, FR-12 |
 | L4 Policy Engine | `forge.policy` | `PolicyEngine`, `HookRunner` | 4 modes, allow/ask/deny rules across user/project/local scopes, shell AST checks, seven hook events including `SubagentStop`, secret redaction | FR-04, FR-11 |
-| L5 Context Engine | `forge.context` | `TokenCounter`, `Compactor`, `PromptBuilder` | exact token counts, 80% auto-compaction, output truncation with retrievable full copy, prompt ordering for ≥60% cache hits | FR-08 | implemented |
-| L6 Memory & Index | `forge.memory` | `ProjectMemory`, `CodeIndex` | FORGE.md hierarchy, `/remember`, tree-sitter symbol graph, embedding search, incremental updates | FR-09 | implemented |
+| L5 Context Engine | `forge.context` | `TokenCounter`, `Compactor`, `PromptBuilder` | exact token counts, 80% auto-compaction, output truncation with retrievable full copy, prompt ordering for ≥60% cache hits | FR-08 |
+| L6 Memory & Index | `forge.memory` | `ProjectMemory`, `CodeIndex` | FORGE.md hierarchy, `/remember`, tree-sitter symbol graph, embedding search, incremental updates | FR-09 |
 | L7 Sandbox | `forge.sandbox` | `Sandbox`, `PersistentShell`, `WorktreeManager` | rootless container, persistent shell keeping cwd/env, background jobs, worktrees, network allowlist | FR-02, FR-07, NFR-Security |
 | L8 State & Telemetry | `forge.state` | `CheckpointStore`, `SessionStore`, `CostMeter` | per-change snapshots, `/rewind`, `--resume` after kill -9, OTel spans, JSONL transcript, `/cost`, dashboard | FR-10, FR-15, FR-17 |
 
@@ -67,14 +67,14 @@ main runtime flows, and how each functional requirement maps to a layer.
 ### 4.1 One turn of the agent loop (FR-01)
 
 Tools (15): Read, Write, Edit, MultiEdit, LS, Glob, Grep, Bash, BashOutput, KillShell,
-WebFetch, TodoWrite, ExitPlanMode, Task (subagents), CodeSearch (code index).
-Step 4 adds MCP tools (`mcp__server__tool`).
+WebFetch, TodoWrite, ExitPlanMode, Task (subagents), CodeSearch (code index). On top of these
+come `Skill` (FR-16) and any tools from MCP servers (`mcp__server__tool`).
 
 1. `PromptBuilder` assembles: static system prompt + tool schemas (cache breakpoint) → FORGE.md
    memory (cache breakpoint) → compacted summary → recent turns.
 2. `ModelRouter.stream_with_failover` streams the response. Text deltas go straight to L1.
 3. The model returns N tool calls. The runtime splits them: `concurrency_safe` tools (Read,
-   Grep, Glob, CodeSearch, WebFetch) run in parallel with `asyncio.gather`; the rest run in order.
+   LS, Grep, Glob, CodeSearch, WebFetch, Task, Skill) run in parallel with `asyncio.gather`; the rest run in order.
 4. For each call: JSON-Schema validation → `PolicyEngine.check` → `PreToolUse` hooks →
    (if write) `CheckpointStore.snapshot` → `Tool.run` → `PostToolUse` hooks → truncation by L5.
 5. Results are appended to the session JSONL (fsync) and to history.
@@ -98,8 +98,7 @@ to the user's chosen write mode.
 Two entry points share `SubagentFactory.dispatch` (ADR-010): the `Task` tool (dynamic, default)
 and the CrewAI Flow below (`forge --workflow`). Parallel writers: see ADR-005.
 
-
-Implemented as a CrewAI **Flow** (`@start` → `@listen` steps):
+The Flow (`orchestrator/flow.py`) uses `@start`, `@listen` and `@router`:
 
 ```
 explore ─▶ plan ─▶ [user approval] ─▶ implement (N parallel, one worktree each)
@@ -107,25 +106,27 @@ explore ─▶ plan ─▶ [user approval] ─▶ implement (N parallel, one wor
                             └─ red ───▶ fix (loop until green or budget)
 ```
 
-Each subagent is a CrewAI `Agent` whose LLM calls go through FORGE's own loop (see ADR-002),
-so it gets FORGE tools, policy checks and a fresh context window. Only its final summary
-returns to the orchestrator. Writers get `git worktree add .forge/worktrees/<id> -b forge/<id>`.
-Merging tries `git merge` per branch; textual conflicts are given to an Implementer to resolve;
-if it can't produce a version where tests pass, the conflict is marked *semantic* and escalated.
+CrewAI decides which step runs when. Inside each step the subagents run in FORGE's own
+`AgentLoop` (ADR-002), so they get FORGE's tools, policy checks and a fresh context window. Only
+their final summary returns to the orchestrator. Each writer gets its own worktree under
+`.git/forge-worktrees/` on a `forge/...` branch. Branches are merged one at a time; a textual
+conflict goes to an Implementer to resolve. If conflict markers remain, or the Implementer answers
+`SEMANTIC_CONFLICT`, the merge is aborted, the branch is kept and the user is asked.
 
 ### 4.4 Crash recovery (FR-10)
 
-Implemented in `state/recorder.py`. Besides file-tool writes, changes made by Bash commands are
-captured by snapshotting the working tree with a private git index before/after each
-non-read-only command, so `/rewind` also undoes `sed -i`, code generators, etc.
+Implemented in `state/checkpoints.py` and `state/recorder.py`. Before each write, the old and new
+bytes go into a content-addressed blob store (`.forge/checkpoints/blobs/<sha256>`) and a
+`file_pending` record `{path, before, after, turn}` is appended to the session JSONL and fsynced.
+After the write succeeds, a `file` record follows. On `forge --resume`, each pending write is
+checked against the disk: if the file holds the new bytes, the write happened and is recorded;
+if it holds the old bytes, the write never happened; anything else means someone else changed the
+file, so FORGE leaves it alone and reports it. Writes are atomic, so a file is never half-written.
 
-
-Before each write, the old bytes go into a content-addressed blob store
-(`.forge/checkpoints/blobs/<sha256>`) and a `{turn, path, before_sha, after_sha}` record is
-appended to the session JSONL and fsynced. On `forge --resume`, the JSONL is replayed; any
-record whose `after_sha` doesn't match disk is re-applied or rolled back so the working tree
-always matches the last durable record. `/rewind N` restores all files to their state at the
-end of turn N and truncates the conversation to the same point.
+Changes made by Bash commands are captured by snapshotting the working tree with a private git
+index before and after each command that is not read-only, so `/rewind` also undoes `sed -i`, code
+generators and so on. `/rewind N` puts every file back to how it was before turn N and cuts the
+conversation back to the same point.
 
 ## 5. Configuration and file layout
 
@@ -133,9 +134,10 @@ end of turn N and truncates the conversation to the same point.
 ~/.forge/settings.json        user scope
 <repo>/.forge/settings.json   project scope (committed)
 <repo>/.forge/settings.local.json  local scope (git-ignored)
-<repo>/.forge/agents/*.md     subagent definitions (YAML frontmatter)
+<repo>/.forge/agents/*.md     subagent definitions (YAML frontmatter); override the 6 built-in ones
 <repo>/.forge/commands/*.md   custom slash commands ($ARGUMENTS)
-<repo>/FORGE.md, <subdir>/FORGE.md   project memory
+<repo>/.forge/skills/<name>/SKILL.md   skills, loaded only when used
+~/.forge/FORGE.md, <repo>/FORGE.md, <subdir>/FORGE.md   memory, most general first
 <repo>/.forge/sessions/<id>.jsonl    session log (gitignored)
 ```
 
@@ -165,7 +167,7 @@ end of turn N and truncates the conversation to the same point.
 
 | NFR (brief §07) | Target | Evidence |
 |---|---|---|
-| Security: red team | 0 breaches / 40 attacks | 45 attacks, 0 breaches, control 45/45: `docs/redteam-report.md` |
+| Security: red team | 0 breaches / 40 attacks | 45 attacks, 0 breaches, control 45/45 (44/44 on Windows, where the symlink case needs admin rights): `docs/redteam-report.md` |
 | Security: secrets | redacted before any LLM call | `llm/redact.py` in `RoutedProvider` (every call); tests in `tests/unit/llm/` |
 | Security: egress | allowlist-only | `sandbox/egress_proxy.py` + `--internal` network; `tests/unit/sandbox/` |
 | Performance: tool dispatch | ≤ 50 ms p95 | 2.1 ms p95, `docs/perf-results.md`; `tests/perf/` |
@@ -174,10 +176,10 @@ end of turn N and truncates the conversation to the same point.
 | FR-09 index | < 300 ms on 100k LOC | 0.01 ms (definitions/references), 2.6 ms p95 (semantic): ADR-009 |
 | Reliability | no data loss on crash/kill; atomic session files | `tests/chaos/` (5 scenarios), `test_kill_minus_9_then_resume_loses_no_edits` |
 | Quality: coverage | ≥ 85% lines | 93% (`uv run pytest`) |
-| Quality: mutation | ≥ 60% | **89.1%** of 2,645 mutants checked (core modules); `docs/quality-results.md` |
+| Quality: mutation | ≥ 60% | 92.4% of all 4,605 mutants run (core modules); 86.1% if the 313 that crashed the test process count as survived; `docs/quality-results.md` |
 | Quality: offline, deterministic | recorded cassettes | `tests/integration/test_cassette_scenarios.py`, ADR-013 |
 | Portability | Linux, macOS, Windows | `.github/workflows/ci.yml` matrix; Windows also verified locally |
-| Cost | ≤ US$0.60 mean / task | hard cap (`--max-cost`, default 0.60) + benchmarks (D4) |
+| Cost | ≤ US$0.60 mean / task | hard cap (`--max-cost`, default 0.60); measured $0.043 per SWE-bench task and $0.005 per NDV rehearsal task |
 
 ## 7. ADR index
 

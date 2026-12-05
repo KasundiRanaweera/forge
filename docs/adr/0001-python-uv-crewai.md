@@ -1,6 +1,6 @@
 # ADR-001: Python 3.12 + uv, CrewAI Flows as orchestration backbone
 
-- Status: Accepted
+- Status: Accepted (updated 2026-12-06)
 - Date: 2026-11-23
 
 ## Context
@@ -12,8 +12,9 @@ merge → verify → loop) rather than a fixed sequential crew.
 - Use `uv` for dependency management and locking (`uv.lock` committed).
 - Use **CrewAI Flows** for the top-level multi-agent workflow: each phase is a `@start` /
   `@listen` / `@router` method on a `ForgeFlow` class, and flow state is a Pydantic model.
-- Use CrewAI `Agent` objects to represent subagents (role, goal, backstory from the
-  `.forge/agents/*.md` file).
+- Subagents are defined in `.forge/agents/*.md` and run in FORGE's own loop, not as CrewAI
+  `Agent` objects. (The first draft of this ADR used CrewAI agents; ADR-002 explains why that
+  part was replaced.)
 
 ## Consequences
 - The verify → fix loop maps naturally onto a Flow `@router`.

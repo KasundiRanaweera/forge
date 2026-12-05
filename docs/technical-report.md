@@ -27,7 +27,7 @@ pipeline (ADR-001, ADR-002). No existing coding agent or agent SDK is used.
 | NDV-Bench readiness (Python, TypeScript, Go, mixed) | **9/9** rehearsal tasks pass under hidden tests | `docs/ndv-readiness.md` |
 | Red team: 0 breaches | **0 / 45** attacks; control run detects 45/45 (44/44 on Windows, see §5.5) | `docs/redteam-report.md` |
 | Prompt-cache hit rate ≥ 60% (FR-08) | **84.7%** with real OpenAI traffic | `docs/cache-results.md` |
-| Line coverage ≥ 85% · mutation ≥ 60% | **93%** · **90.5%** of mutants checked; at least 66.9% even if every unchecked one survived | `docs/quality-results.md` |
+| Line coverage ≥ 85% · mutation ≥ 60% | **93%** · **92.4%** (86.1% if crashed mutants count as survived) | `docs/quality-results.md` |
 | Tool dispatch ≤ 50 ms p95 · Grep 1M LOC ≤ 2 s · TUI ≥ 30 fps | **2.1 ms** · **0.01 s** · **0.13 ms/event** | `docs/perf-results.md` |
 | Linux, macOS, native Windows | CI matrix: 3 OS × Python 3.12/3.13, green | `.github/workflows/ci.yml` |
 
@@ -345,8 +345,8 @@ CrewAI Flow gives the full pipeline when the user asks for it with `--workflow`.
 
 ### 5.1 Permission engine (FR-04)
 
-Four modes: **ask** (default; writes and non-read-only commands ask the user), **accept-edits**
-(file edits allowed, risky commands still ask), **plan** (read-only) and **bypass** (allowed only
+Four modes: `ask` (default; writes and non-read-only commands ask the user), `accept-edits`
+(file edits allowed, risky commands still ask), `plan` (read-only) and `bypass` (allowed only
 inside a container; refused otherwise). Rules such as `Bash(git push:*)`, `Edit(src/**)` or
 `WebFetch(domain:docs.python.org)` are loaded from user (`~/.forge/settings.json`), project
 (`.forge/settings.json`) and local (`.forge/settings.local.json`) scopes. Deny always wins,
@@ -466,10 +466,13 @@ Before each write, the old bytes go into a content-addressed blob store and a
 `{turn, path, before_sha, after_sha}` record is appended to the session JSONL and fsynced. Changes
 made through the shell (for example `sed -i` or a code generator) are captured by snapshotting the
 working tree into a private git index before and after each command that is not read-only.
-`/rewind N` restores every file to its state at the end of turn N and cuts the conversation
-back to the same point. `forge --resume` replays the log after a crash; any file whose content does
-not match the last durable record is repaired, so a session killed with `kill -9` mid-edit resumes
-with no lost edits (chaos test, §8.3).
+`/rewind N` puts every file back to how it was before turn N and cuts the conversation back to
+the same point. Each write is logged twice: a `file_pending` record before it and a `file` record
+after it. `forge --resume` replays the log and checks every pending write against the disk: the new
+bytes mean the write happened and it is recorded; the old bytes mean it never happened; anything
+else means someone else changed the file, which FORGE leaves alone and reports. Because writes are
+atomic, a session killed with `kill -9` mid-edit resumes with no lost or half-written file (chaos
+test, §8.3).
 
 \newpage
 
@@ -588,15 +591,17 @@ order or permissions. A scripted fake provider covers everything else.
 | Metric | Result | Target |
 |---|---|---|
 | Line coverage, all of `src/forge` | **93%** (94% when `quality-results.md` was generated) | ≥ 85% |
-| Mutation score, core modules (mutmut) | **90.5%** of 3,407 mutants checked (4,605 in total) | ≥ 60% |
+| Mutation score, core modules (mutmut) | **92.4%** (3,967 of 4,292); 86.1% counting crashes as survived | ≥ 60% |
 | Lint (ruff) | clean | |
 | CI | Ubuntu, macOS, Windows × Python 3.12 and 3.13, plus red team | green |
 
 Mutation testing covers the modules where a silent mistake is most dangerous: the permission
-engine, rules, shell AST, hooks, edit tools, checkpoints, context engine, verifier and router.
-Of the 4,605 mutants, 1,198 in the most-used functions were still running when this report was
-written, because each one runs most of the test suite. Even if every one of them survived, the
-score would be 3,082 / 4,605 = 66.9%, which is still above the 60% target (`docs/quality-results.md`).
+engine, rules, shell AST, hooks, edit tools, checkpoints, context engine, verifier, router and
+secret redaction.
+All 4,605 mutants were run, on Linux under WSL. 313 of them crashed the test process instead of
+passing or failing; that may be the mutant or mutmut's process forking, so they are left out of the
+92.4%. Counting every one of them as survived still gives 3,967 / 4,605 = 86.1%
+(`docs/quality-results.md`).
 
 ### 8.3 Chaos scenarios
 
@@ -640,8 +645,8 @@ Real runs found problems that unit tests had not, and each was fixed at its root
   classified with a conservative allowlist rather than a full AST.
 - **Type checking.** `mypy src` still reports 39 errors in 19 files (mostly missing annotations on
   third-party objects). CI does not gate on mypy; this is the next clean-up.
-- **Mutation coverage.** 1,198 mutants in the hottest functions were still unchecked at the time
-  of writing (the score stays above 60% even if all of them survive).
+- **Mutation testing.** 323 mutants survive (most in the policy engine and its rules), and 313
+  crashed the test process, so their result is unknown. Mutation testing runs on Linux only.
 - **Benchmark size.** SWE-bench was run once on 50 tasks with a low cost cap; the NDV rehearsal
   repositories are small. A larger cap and repeated runs would give a tighter estimate.
 - **Prices.** Costs come from a static list-price table and must be
@@ -652,7 +657,7 @@ Real runs found problems that unit tests had not, and each was fixed at its root
 FORGE meets every MUST and SHOULD requirement of NDV-SRS-2026-007 and exceeds the measured
 targets: 62% of the SWE-bench Verified sample resolved against a 35% target, at $0.043 per task
 against a $0.60 limit; 9/9 NDV-style rehearsal tasks passed unattended; 0 breaches in 45
-red-team attacks; 84.7% prompt-cache hits; 93% coverage and a 90.5% mutation score; green CI on
+red-team attacks; 84.7% prompt-cache hits; 93% coverage and a 92.4% mutation score; green CI on
 Linux, macOS and Windows. Most of this rests on one design choice: every side effect passes
 through a single chokepoint, so one permission engine, one set of hooks and one checkpoint store
 protect the main agent, every subagent and every MCP tool.

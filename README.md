@@ -55,7 +55,7 @@ Red team: `uv run python scripts/redteam_report.py` → `docs/redteam-report.md`
 ## Docs
 
 - [docs/technical-report.pdf](docs/technical-report.pdf): the technical report (D5), also as [Markdown](docs/technical-report.md)
-- [docs/architecture.md](docs/architecture.md): 8-layer architecture and FR traceability
+- [docs/architecture.md](docs/architecture.md): 8-layer architecture and FR traceability (D2, with the ADRs and threat model)
 - [docs/adr/](docs/adr/): architecture decision records
 - [docs/threat-model.md](docs/threat-model.md): STRIDE threat model
 - [docs/redteam-report.md](docs/redteam-report.md): red-team results (deliverable D3)
@@ -87,6 +87,6 @@ uv sync --group dev
 uv run pytest           # offline, uses recorded cassettes in tests/cassettes
 uv run ruff check . && uv run mypy src
 uv run pytest tests/chaos tests/perf    # the 5 chaos scenarios and the performance NFRs
-uv run mutmut run                       # mutation testing (slow); then scripts/quality_report.py
+uv run mutmut run                       # mutation testing (Linux or WSL; slow); then scripts/quality_report.py
 FORGE_CASSETTE=tests/cassettes/x.jsonl FORGE_CASSETTE_MODE=record uv run forge -p "..."  # record a cassette
 ```

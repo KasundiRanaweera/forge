@@ -1,7 +1,7 @@
 # FORGE: SWE-bench Verified sample (D4)
 
-- Sample: 50 tasks from SWE-bench Verified, drawn with seed 2026 (`benchmarks/swebench/sample.txt`).
-- Model: `openai:gpt-5-mini`; graded by the official SWE-bench evaluator (report `swebench-report.json`).
+- Sample: 50 tasks from SWE-bench Verified, drawn with seed 2026 (`benchmarks/swebench/final/sample.txt`).
+- Model: `openai:gpt-5-mini`; graded by the official SWE-bench evaluator (report `benchmarks/swebench/final/swebench-report.json`).
 - The task cap is checked after each model call, so one task can end slightly above it.
 
 | Metric | Result | Target |
@@ -145,7 +145,6 @@ resolution rate must still be measured.
 The 50 predictions were graded with the official SWE-bench 4.1.0 harness in WSL with Docker (the
 `sb-cli` cloud key endpoint returned HTTP 500). The first attempt graded 14 tasks; the other 32
 failed because WSL's internet connection dropped while Docker downloaded each task's test image
-("unexpected EOF", then DNS "Temporary failure in name resolution"). `~/forge-bench/finish_grading.sh`
-(in WSL) then downloaded each missing image with retries and re-ran the grader from the original
-folder, which reused the 14 finished reports. All 46 non-empty patches were graded with 0 evaluator
+("unexpected EOF", then DNS "Temporary failure in name resolution"). A small shell script in WSL
+then downloaded each missing image with retries and re-ran the grader from the original folder, which reused the 14 finished reports. All 46 non-empty patches were graded with 0 evaluator
 errors. The grader's report is saved as `benchmarks/swebench/final/swebench-report.json`.

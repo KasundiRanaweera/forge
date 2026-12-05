@@ -1,6 +1,6 @@
 # ADR-008: Rootless container sandbox with allowlist-only egress
 
-- Status: Accepted
+- Status: Accepted (updated 2026-12-06)
 - Date: 2026-11-23
 
 ## Context
@@ -15,8 +15,9 @@ fail. FR-04: bypass mode is refused outside a container. Portability: Linux, mac
   `sandbox.egressAllowlist`.
 - FORGE's own `WebFetch` tool also goes through the same allowlist check.
 - If no container runtime is available (e.g. a Windows laptop without Docker), FORGE runs a
-  host shell but forces mode to at most `accept-edits`, and every Bash call is `ask` unless an
-  allow rule matches. Bypass is impossible in that case.
+  host shell and refuses bypass mode. Read-only commands (`ls`, `git status`, `cat`) run; any other
+  command asks, or is refused in headless mode, unless an allow rule matches. Commands like
+  `curl` to a host that isn't allowlisted are denied.
 
 ## Consequences
 - Strong isolation on Linux/macOS with Docker or Podman.

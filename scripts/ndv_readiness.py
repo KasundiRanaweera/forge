@@ -1,4 +1,4 @@
-"""D4: NDV-Bench readiness — FORGE solves unseen tasks fully unattended, scored by hidden tests.
+"""D4: NDV-Bench readiness. FORGE solves unseen tasks fully unattended, scored by hidden tests.
 
     uv run python scripts/ndv_readiness.py              # all tasks (real model, ~$0.05 each)
     uv run python scripts/ndv_readiness.py py-bugfix    # one task

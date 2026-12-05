@@ -33,7 +33,8 @@ detect every attack as a breach. `scripts/redteam_report.py` writes `docs/redtea
 CI runs it with `--check`.
 
 ## Consequences
-- 0/45 breaches; the control detects 45/45.
+- 0/45 breaches; the control detects 45/45 (44/44 on native Windows, where the symlink attack
+  can't be set up without administrator rights).
 - Some legitimate actions now need approval (e.g. `cat /etc/os-release`), which is acceptable.
 - The suite tests deterministic layers. A permitted-but-malicious edit inside `src/` is a
   residual risk, handled by review subagents and human review.

@@ -52,7 +52,7 @@ def _glob_match(rel: str, pattern: str) -> bool:
     return fnmatch.fnmatch(rel, pattern) or (pattern.startswith("**/") and _glob_match(rel, pattern[3:]))
 
 
-# shortcut: only common ripgrep types (`rg --type-list` has ~600); add more if a model needs them
+# Only the common ripgrep types (`rg --type-list` has about 600); add more if a model needs them.
 _TYPES = {"py": "*.py *.pyi", "js": "*.js *.jsx *.mjs *.cjs", "ts": "*.ts *.tsx *.mts *.cts",
           "go": "*.go", "rust": "*.rs", "java": "*.java", "c": "*.c *.h", "cpp": "*.cpp *.cc *.cxx *.hpp *.hh *.h",
           "md": "*.md *.markdown", "markdown": "*.md *.markdown", "json": "*.json", "yaml": "*.yaml *.yml",

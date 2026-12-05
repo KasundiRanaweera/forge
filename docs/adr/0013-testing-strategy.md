@@ -32,7 +32,8 @@ but excluded from mutation (their mutants mostly change output formatting, which
 Surviving mutants were read and turned into targeted tests (e.g. `test_rules_precise.py`).
 
 ## Consequences
-- The suite runs in about a minute with no network and no keys; CI runs it on 3 OSes.
+- The suite (786 tests) runs in 5 to 8 minutes on a laptop, with no network and no keys; CI runs
+  it on 3 operating systems.
 - A real API key is only needed to (re-)record cassettes and for the benchmarks.
 - Writing the end-to-end and chaos tests found real bugs: allow rules with full program
   paths never matched; stale `.pyc` caches after same-second edits (fixed with
