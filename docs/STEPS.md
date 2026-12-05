@@ -821,5 +821,19 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
 - *Viva:* "Why not the real NDV-Bench?" It's hidden; the examiner runs it. This shows FORGE handles
   the same kinds of tasks unattended on repos it has never seen, in every listed language.
 
-- **Next:** NDV readiness results (and the Go task once Go is installed), then the D5 report
-  (≤40 pages), the D6 ten-minute demo, and viva practice.
+### 5B.4 D5: technical report — `docs/technical-report.md` → `docs/technical-report.pdf`
+- **What:** the report the brief asks for (≤ 40 pages). Ours is **19 pages**. Its chapters follow
+  the brief's grading table (§11): architecture (15 marks), agent loop & tools (20), multi-agent
+  (15), safety (15), context & memory (10), benchmarks (15), engineering quality (10), then
+  limitations and an appendix that maps every checklist item (brief §12) to a section.
+- **How it was checked:** every statement about the code was checked against the source, not
+  just the older docs. The draft had some wrong details that were fixed: e.g. the code index covers
+  Python, JS, TS and Go (not Rust/Java), and the "always denied" list was made exact.
+- **Honest limitations are in it on purpose** (chapter 9): mypy errors, unrun mutants, Windows
+  sandboxing, small benchmark size. Examiners trust a report more when it says what's weak.
+- **Making the PDF:** Markdown → HTML (markdown-it, already installed) → Chrome "print to PDF".
+  No extra software needed.
+- *Viva:* "Your SWE-bench prompt was tuned on tasks from the sample?" Yes, 7 of them. Without
+  those 7, the rate is 28/43 = 65%, so they don't explain the result. (Report §7.1.)
+
+- **Next:** Go task (once Go is installed), then the D6 ten-minute demo script and viva practice.
