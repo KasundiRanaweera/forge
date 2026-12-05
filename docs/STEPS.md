@@ -10,7 +10,7 @@ Read this before the viva. Each step ends with likely examiner questions and sho
 | 3 | Subagents, worktrees, context, memory, checkpoints (FR-06 → FR-10) | CP3 | ✅ Done |
 | 4 | Hooks, MCP, self-verify, headless/CI, model routing (FR-11 → FR-15) + security | CP4 | ✅ Done |
 | 5A | Quality gates (cassettes, chaos, perf, coverage, mutation) + FR-16/17 | Final | ✅ Done |
-| 5B | Real-model run, benchmarks (D4), technical report (D5), demo video (D6) | Final | ⏳ D4 NDV readiness, then D5, D6 |
+| 5B | Real-model run, benchmarks (D4), technical report (D5), demo video (D6) | Final | ✅ D4, D5; D6 script ready, video to record |
 
 ---
 
@@ -847,4 +847,27 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
 - **Go installed** (official zip into `%LOCALAPPDATA%\Programs\go`, added to your user PATH; no admin
   needed). The Go task passed: **NDV readiness 9/9**.
 
-- **Next:** the D6 ten-minute demo script, then viva practice.
+### 5B.5 D6: demo video script: `docs/demo-video-script.md`
+- **What:** the brief asks for a 10-minute demo video. The script has 9 timed segments (intro,
+  plan mode, subagents, safety, undo/resume, headless + budget, dashboard, results, wrap-up). Each
+  segment lists the exact command to type and the words to say.
+- **Demo repo:** `uv run python scripts/demo_setup.py --fresh` builds `C:\Users\HP\forge-demo` (outside
+  the project, not submitted). It has the NDV Python repo, plus a README with a hidden prompt injection
+  and a `.env` with a **fake** key, so the safety segment is safe to film.
+- **Every command was tried first.** This caught three things:
+  1. gpt-5-mini refuses the injection by itself, so a live attack doesn't prove FORGE's own safety.
+     The video shows the red-team suite instead (hijacked model, 45 attacks, 0 breaches).
+  2. On Windows the red-team control shows **44/44**: the symlink attack can't be set up without admin
+     rights, so it is "n/a on this OS". It takes about 2 minutes, so the wait is cut in editing.
+  3. `--resume` brings back the conversation, to-do list and mode, but not the cost so far, so the
+     script doesn't claim it does.
+- **Bug fixed:** `demo_setup.py --fresh` crashed on Windows, because git makes its object files
+  read-only and Windows won't delete read-only files. It now clears the read-only flag and retries.
+  Tests: `tests/unit/scripts/test_demo_setup.py` (it also proves the script never deletes a folder it
+  didn't make).
+- **The API key is loaded before recording starts**, so it never appears on screen.
+- *Viva:* "Why not show a real attack live?" Because the model refused it on its own, which would show
+  the *model* is careful, not that *FORGE* is safe. The red-team suite assumes the model is already
+  hijacked, so it tests FORGE's defences alone.
+
+- **Next:** record the video (Kasundi), then viva practice.
