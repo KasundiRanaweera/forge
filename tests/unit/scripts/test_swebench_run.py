@@ -52,17 +52,22 @@ def test_checkout_patch_and_reset(sb):
 def test_run_task_with_a_fake_forge(sb, monkeypatch):
     mod, task = sb
 
-    def fake_run(cmd, cwd):
+    def fake_run(cmd, cwd, env):
         assert cmd[:3] == [sys.executable, "-m", "forge.cli"] and "--max-cost" in cmd
-        assert "f() should return 2" in cmd[cmd.index("-p") + 1]
+        assert env["PYTHONIOENCODING"] == "utf-8"
+        goal = cmd[cmd.index("-p") + 1]
+        assert "f() should return 2" in goal
+        assert "Do not add or modify tests, reproduction scripts, or test configuration" in goal
+        assert "Run the focused test" in goal
         (Path(cwd) / "lib.py").write_text("def f():\n    return 2\n")
         return subprocess.CompletedProcess(cmd, 0, "noise\n" + json.dumps(
             {"type": "result", "stop_reason": "done", "cost_usd": 0.0123}) + "\n", "")
     real = subprocess.run
-    monkeypatch.setattr(mod.subprocess, "run", lambda cmd, *a, **k: fake_run(cmd, k["cwd"])
+    monkeypatch.setattr(mod.subprocess, "run", lambda cmd, *a, **k: fake_run(cmd, k["cwd"], k["env"])
                         if cmd[0] == sys.executable else real(cmd, *a, **k))
     row = mod.run_task(task, "openai:gpt-5-mini", 0.5, 60)
     assert (row["stop_reason"], row["cost_usd"], row["exit_code"]) == ("done", 0.0123, 0)
+    assert row["max_cost_usd"] == 0.5
     assert "+    return 2" in row["patch"]
 
     mod.OUT.mkdir(parents=True, exist_ok=True)
@@ -76,6 +81,7 @@ def test_run_task_with_a_fake_forge(sb, monkeypatch):
     mod.write_report(report)
     md = (mod.ROOT / "docs" / "benchmark-results.md").read_text()
     assert "**1/1 = 100.0%**" in md and "$0.012" in md
+    assert "| Task cap |" in md and "$0.500" in md
 
 
 def test_forge_that_never_starts_is_not_logged(sb, monkeypatch):
@@ -86,6 +92,25 @@ def test_forge_that_never_starts_is_not_logged(sb, monkeypatch):
         cmd, 2, "", "forge: OPENAI_API_KEY is not set\n") if cmd[0] == sys.executable else real(cmd, *a, **k))
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY is not set"):
         mod.run_task(task, "openai:gpt-5-mini", 0.5, 60)
+
+
+def test_main_keeps_runs_in_the_selected_output_directory(sb, monkeypatch, tmp_path):
+    mod, _ = sb
+    output_dir = tmp_path / "final"
+    monkeypatch.setattr(sys, "argv", ["swebench_run.py", "--limit", "1",
+                                      "--output-dir", str(output_dir)])
+    monkeypatch.setattr(mod, "load_tasks", lambda: {"task": {}})
+    monkeypatch.setattr(mod, "sample_ids", lambda tasks: ["task"])
+    monkeypatch.setattr(mod, "run_task", lambda *args: {
+        "instance_id": "task", "repo": "acme/lib", "model": "openai:gpt-5-mini",
+        "exit_code": 0, "stop_reason": "done", "cost_usd": 0.01, "max_cost_usd": 0.06,
+        "seconds": 1.0, "patch": "diff --git a/lib.py b/lib.py\n",
+    })
+
+    assert mod.main() == 0
+    assert (output_dir / "results.jsonl").exists()
+    assert (output_dir / "predictions.json").exists()
+    assert not (tmp_path / "out" / "predictions.json").exists()
 
 
 def test_sample_is_fixed(sb):

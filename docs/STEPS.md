@@ -10,7 +10,7 @@ Read this before the viva. Each step ends with likely examiner questions and sho
 | 3 | Subagents, worktrees, context, memory, checkpoints (FR-06 → FR-10) | CP3 | ✅ Done |
 | 4 | Hooks, MCP, self-verify, headless/CI, model routing (FR-11 → FR-15) + security | CP4 | ✅ Done |
 | 5A | Quality gates (cassettes, chaos, perf, coverage, mutation) + FR-16/17 | Final | ✅ Done |
-| 5B | Real-model run, benchmarks (D4), technical report (D5), demo video (D6) | Final | ⏳ Next |
+| 5B | Real-model run, benchmarks (D4), technical report (D5), demo video (D6) | Final | ⏳ D4 grading |
 
 ---
 
@@ -406,15 +406,17 @@ Commit messages and PR bodies are redacted too.
 
 ### FR-11 · Hooks — `policy/hooks.py`
 
-Hooks are **your own scripts** that FORGE runs at 6 moments: `SessionStart`, `UserPromptSubmit`,
-`PreToolUse`, `PostToolUse`, `PreCompact`, `Stop`. Set them in `.forge/settings.json`:
+Hooks are **your own scripts** that FORGE runs at the 6 moments required by the brief:
+`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, and `SubagentStop`.
+FORGE also supports `PreCompact`. Set them in `.forge/settings.json`:
 ```json
 "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "python .forge/hooks/check.py"}]}]}
 ```
 The script gets a JSON description on stdin. **Exit 0** = OK. **Exit 2** = BLOCK: the action
 is stopped and the script's error text is given to the model as the reason. Any other exit =
 the hook itself broke: reported, but it doesn't block. A `Stop` hook that exits 2 forces the
-agent to keep working ("you haven't run the tests").
+agent to keep working ("you haven't run the tests"). A `SubagentStop` hook that exits 2 sends its
+feedback to that subagent and makes it continue before returning a summary.
 
 ### FR-13 · Self-verification — `orchestrator/verify.py`
 
@@ -686,11 +688,18 @@ uv run forge --replay                       # replay your last session
   `~/forge-bench`, outside this repo). FORGE runs headless with the issue as its goal and a
   $0.50 cap per task. `git diff` of its changes is the patch. Results go to
   `benchmarks/swebench/results.jsonl`, and the run resumes if stopped.
-- **Grading:** SWE-bench's own cloud evaluator `sb-cli` decides which patches really fix the
-  issue, so no Docker is needed. `--report` turns its result into `docs/benchmark-results.md`.
+- **Grading:** The cloud evaluator is `sb-cli` and requires its own `SWEBENCH_API_KEY`, generated
+  with `sb-cli gen-api-key <email>` and verified by email. This is separate from the OpenAI/Groq
+  model keys. The key-generation endpoint returned HTTP 500, so no cloud key was created and
+  grading used the official SWE-bench 4.1.0 harness in WSL with Docker. Version 5.0.2 did not
+  accept this legacy dataset schema, and 4.1.0 cannot run natively on Windows. The local result is
+  recorded in `docs/benchmark-results.md`. The runner's `--report` option is for the cloud grader's
+  report format; it does not consume the local harness report directly.
 
 - **`.env` support:** FORGE loads API keys from a `.env` file in the folder it runs in
-  (`src/forge/core/dotenv.py`). Copy `.env.example` to `.env` and fill it in.
+  (`src/forge/core/dotenv.py`). Create `.env` manually with one `KEY=value` line for each key
+  you use: `OPENAI_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, or `HF_TOKEN`. An
+  `.env.example` template is optional and is not required.
   - `.env` is git-ignored, and FORGE's policy stops the agent from reading it.
   - Only the 4 API-key names are read. A hostile repo's `.env` must not be able to set e.g.
     `OPENAI_BASE_URL` and send your key to an attacker's server.
@@ -744,11 +753,32 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
 - That failure was in the test's check, not FORGE's push: it ran `git branch` inside a bare remote
   repository. A bare repository has no working tree, so the test now asks Git to read that repo's
   refs with `--git-dir`.
-- The latest GitHub Actions run still has one failure: the macOS 3.13 Esc-watcher test wrote an
-  Escape key while paused but did not simulate the prompt consuming it. The test now simulates
-  prompt input; this POSIX-only test is skipped on Windows, so the next macOS CI run must verify it.
-- `uv run mypy src` currently reports 39 errors across 19 files. This is separate from the test
-  failure and needs its own review; don't hide it by weakening the type checks.
-- The D4 trial currently has 5 tasks and cost about $0.50 total. Three runs stopped normally; one
-  reached the turn limit and one reached the token limit with no patch. Grade these before paying
-  to run more tasks.
+- The latest GitHub Actions run on commit `7f59d5f` passed the red-team job and all six CI jobs
+  across Ubuntu, macOS and Windows on Python 3.12 and 3.13. The earlier macOS Esc-watcher failure
+  is therefore fixed in the pushed revision.
+- At this checkpoint, `uv run mypy src` reported 39 errors across 19 files. This type-check
+  cleanup is separate from the now-passing CI run and needs its own review; don't weaken the checks.
+- **D4 five-task trial:** FORGE generated five predictions for about $0.50 total. Three runs
+  stopped normally; one reached the turn limit and one reached the token limit with no patch.
+  Local grading completed four non-empty patches: **0 resolved, 4 unresolved, 0 grader errors**;
+  one prediction had an empty patch. All four non-empty patches applied, but their required tests
+  did not all pass. Patch review found one workaround that added fake dependency modules and test
+  startup files, two incorrect fixes, and one fix that regressed an existing test. Details are in
+  `docs/benchmark-results.md`.
+- **D4 final 50-task run:** 50 unique task IDs, result rows and predictions are saved under
+  `benchmarks/swebench/final`. Four patches are empty. Recorded generation cost is **$2.160**
+  (about **$0.043 per task**); the earlier prompt trials cost about $0.66. The local SWE-bench
+  4.1.0 grader completed 14 tasks: **10 resolved and 4 unresolved**. Its first attempt hit Docker
+  Hub image-pull errors for the other 32. A later retry was launched from the repository directory,
+  so the harness's relative `logs/run_evaluation` path differed from the original WSL benchmark
+  directory and it did not reuse the existing 14 reports. That retry stayed at 0/46 for about
+  29 minutes, then was stopped. The harness uses a `ThreadPoolExecutor`; lack of child processes
+  was not proof that workers failed to start. The grader has now been restarted from the original
+  WSL directory, where the resume check found the 14 reports and confirmed that 32 tasks remain.
+  Final grading is in progress and the resolution rate is not yet measured.
+  One task initially hit a Windows cp1252 Unicode error; the child process now uses UTF-8, the task
+  was retried, and the 50-task generation completed.
+- **Next:** Finish local grading and compare the measured resolution rate against the brief's
+  **≥35% of 50 tasks** target. Then complete NDV-Bench readiness, the D5 report (≤40 pages), and
+  the D6 ten-minute demo. The one-task prompt checks are useful development evidence, not a
+  substitute for the 50-task result.
