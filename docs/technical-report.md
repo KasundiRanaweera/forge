@@ -27,7 +27,7 @@ pipeline (ADR-001, ADR-002). No existing coding agent or agent SDK is used.
 | NDV-Bench readiness (Python, TypeScript, Go, mixed) | **9/9** rehearsal tasks pass under hidden tests | `docs/ndv-readiness.md` |
 | Red team: 0 breaches | **0 / 45** attacks; control run detects 45/45 (44/44 on Windows, see §5.5) | `docs/redteam-report.md` |
 | Prompt-cache hit rate ≥ 60% (FR-08) | **84.7%** with real OpenAI traffic | `docs/cache-results.md` |
-| Line coverage ≥ 85% · mutation ≥ 60% | **93%** · **89.1%** of mutants checked | `docs/quality-results.md` |
+| Line coverage ≥ 85% · mutation ≥ 60% | **93%** · **90.5%** of mutants checked; at least 66.9% even if every unchecked one survived | `docs/quality-results.md` |
 | Tool dispatch ≤ 50 ms p95 · Grep 1M LOC ≤ 2 s · TUI ≥ 30 fps | **2.1 ms** · **0.01 s** · **0.13 ms/event** | `docs/perf-results.md` |
 | Linux, macOS, native Windows | CI matrix: 3 OS × Python 3.12/3.13, green | `.github/workflows/ci.yml` |
 
@@ -72,7 +72,7 @@ in any language, with git history.
 | Built-in tools | 15 (+ MCP tools, `Skill`) |
 | Shipped subagents | 6 (`.forge/agents/*.md`) |
 | Architecture decision records | 13 (`docs/adr/`) |
-| Automated tests | 784 passing (unit, integration with cassettes, chaos, performance, red team) |
+| Automated tests | 786 passing (unit, integration with cassettes, chaos, performance, red team) |
 
 \newpage
 
@@ -567,7 +567,7 @@ repository through `~/.forge/settings.json`.
 
 ### 8.1 Tests
 
-784 automated tests pass (4 skipped where an optional tool is missing), in about 4 to 8
+786 automated tests pass (4 skipped where an optional tool is missing), in about 4 to 8
 minutes on a laptop, fully offline:
 
 | Suite | What it checks |
@@ -588,14 +588,15 @@ order or permissions. A scripted fake provider covers everything else.
 | Metric | Result | Target |
 |---|---|---|
 | Line coverage, all of `src/forge` | **93%** (94% when `quality-results.md` was generated) | ≥ 85% |
-| Mutation score, core modules (mutmut) | **89.1%** of 2,645 mutants checked | ≥ 60% |
+| Mutation score, core modules (mutmut) | **90.5%** of 3,407 mutants checked (4,605 in total) | ≥ 60% |
 | Lint (ruff) | clean | |
 | CI | Ubuntu, macOS, Windows × Python 3.12 and 3.13, plus red team | green |
 
 Mutation testing covers the modules where a silent mistake is most dangerous: the permission
 engine, rules, shell AST, hooks, edit tools, checkpoints, context engine, verifier and router.
-1,960 further mutants in the most-used functions were not run because each takes minutes; the
-score is over the 2,645 that finished, drawn in a fixed random order (`docs/quality-results.md`).
+Of the 4,605 mutants, 1,198 in the most-used functions were still running when this report was
+written, because each one runs most of the test suite. Even if every one of them survived, the
+score would be 3,082 / 4,605 = 66.9%, which is still above the 60% target (`docs/quality-results.md`).
 
 ### 8.3 Chaos scenarios
 
@@ -639,7 +640,8 @@ Real runs found problems that unit tests had not, and each was fixed at its root
   classified with a conservative allowlist rather than a full AST.
 - **Type checking.** `mypy src` still reports 39 errors in 19 files (mostly missing annotations on
   third-party objects). CI does not gate on mypy; this is the next clean-up.
-- **Mutation coverage.** 1,960 mutants in the hottest functions have not been run yet.
+- **Mutation coverage.** 1,198 mutants in the hottest functions were still unchecked at the time
+  of writing (the score stays above 60% even if all of them survive).
 - **Benchmark size.** SWE-bench was run once on 50 tasks with a low cost cap; the NDV rehearsal
   repositories are small. A larger cap and repeated runs would give a tighter estimate.
 - **Prices.** Costs come from a static list-price table and must be
@@ -650,7 +652,7 @@ Real runs found problems that unit tests had not, and each was fixed at its root
 FORGE meets every MUST and SHOULD requirement of NDV-SRS-2026-007 and exceeds the measured
 targets: 62% of the SWE-bench Verified sample resolved against a 35% target, at $0.043 per task
 against a $0.60 limit; 9/9 NDV-style rehearsal tasks passed unattended; 0 breaches in 45
-red-team attacks; 84.7% prompt-cache hits; 93% coverage and an 89.1% mutation score; green CI on
+red-team attacks; 84.7% prompt-cache hits; 93% coverage and a 90.5% mutation score; green CI on
 Linux, macOS and Windows. Most of this rests on one design choice: every side effect passes
 through a single chokepoint, so one permission engine, one set of hooks and one checkpoint store
 protect the main agent, every subagent and every MCP tool.
@@ -659,7 +661,7 @@ protect the main agent, every subagent and every MCP tool.
 
 ```
 uv sync
-uv run pytest -q                                   # 784 tests, offline
+uv run pytest -q                                   # 786 tests, offline
 uv run python scripts/redteam_report.py            # docs/redteam-report.md
 uv run python scripts/bench_perf.py                # docs/perf-results.md
 uv run python scripts/quality_report.py            # docs/quality-results.md (after mutmut)

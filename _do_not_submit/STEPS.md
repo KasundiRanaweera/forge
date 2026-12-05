@@ -887,7 +887,10 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
 Each limit from the report was checked against what the brief actually grades.
 - **Mutation score (the brief requires ≥ 60%).** 1,960 mutants had never been run. If an examiner
   counted them all as failures, the score would drop to about 51%. They were run in WSL (Linux,
-  14 cores), which was much faster than expected. Result: see the "Quality" section below.
+  14 cores). Result so far: **90.5%** of 3,407 checked. Even if all 1,198 still running survived, it
+  would be **66.9%**, so the 60% target is met either way. To finish: in WSL, `cd ~/forge-mut`,
+  `uv run mutmut run`, then `uv run python scripts/quality_report.py`, and copy
+  `docs/quality-results.md` back.
 - **NDV-Bench without our settings.** Both benchmark scripts gave FORGE a `.forge/settings.json`
   that allows `pytest` / `npm test` / `go test`. Hidden NDV-Bench repos won't have it, and a
   headless run refuses anything it would normally ask about. So the 9 rehearsal tasks were run again
