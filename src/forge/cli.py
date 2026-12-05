@@ -73,7 +73,15 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def utf8_streams() -> None:
+    """Piped output on Windows defaults to cp1252, so a tool output with '✔' crashed headless runs."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
+    utf8_streams()
     args = build_parser().parse_args(argv)
     from forge.core.dotenv import load_dotenv
     load_dotenv(Path.cwd() / ".env")  # API keys only; a key set in the shell wins

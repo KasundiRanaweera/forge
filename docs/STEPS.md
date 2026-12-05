@@ -809,6 +809,15 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
   FORGE got it wrong, not that the task was impossible.
 - **Output:** `benchmarks/ndv/results.jsonl` (one row per task) and `docs/ndv-readiness.md`
   (pass rate vs the 65% target, mean cost vs $0.60).
+- **Bug found by this run (fixed in FORGE):** both TypeScript tasks crashed FORGE with
+  `UnicodeEncodeError`. Node's test output contains "✔", and when FORGE's output goes to a pipe
+  or file on Windows, Python uses the old cp1252 encoding, which has no "✔". The examiner runs
+  NDV-Bench headless, which is exactly this situation. Fix: `utf8_streams()` at the very start of
+  `forge.cli.main` switches stdout/stderr to UTF-8 (what JSON readers expect anyway). Test:
+  `test_piped_output_is_utf8_even_on_a_cp1252_system`. Earlier the SWE-bench runner only worked
+  around it by setting `PYTHONIOENCODING`; now FORGE itself is fixed.
+- ✅ **Result: 8/8 tasks passed** (Python ×5, TypeScript ×2, mixed ×1), mean **$0.005/task**.
+  The Go task needs Go installed (see `docs/ndv-readiness.md`).
 - *Viva:* "Why not the real NDV-Bench?" It's hidden; the examiner runs it. This shows FORGE handles
   the same kinds of tasks unattended on repos it has never seen, in every listed language.
 

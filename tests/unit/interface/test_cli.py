@@ -87,3 +87,15 @@ async def test_slash_commands():
     for c in ("/help", "/todos", "/nope"):
         await cli.handle_slash(c, agent, fe)
     assert "unknown command" in fe.buf.getvalue()
+
+
+def test_piped_output_is_utf8_even_on_a_cp1252_system():
+    """Node's test output has '✔'; printing it to a cp1252 pipe used to crash headless runs."""
+    import os
+    import subprocess
+    import sys
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252"}  # what Windows gives a pipe
+    r = subprocess.run([sys.executable, "-c", "from forge.cli import utf8_streams; utf8_streams(); print('✔ ok')"],
+                       capture_output=True, env=env)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.decode("utf-8").strip() == "✔ ok"
