@@ -6,7 +6,7 @@ A rehearsal of NDV-Bench (brief §10): fresh repos FORGE has never seen, in Pyth
 
 | Metric | Result | Target |
 |---|---|---|
-| Hidden-test pass rate | **8/8 = 100%** | ≥ 65% |
+| Hidden-test pass rate | **9/9 = 100%** | ≥ 65% |
 | Mean cost per task | **$0.005** | ≤ $0.60 |
 
 | Task | Language | Kind | Result | Cost | Time | Stop reason |
@@ -18,4 +18,5 @@ A rehearsal of NDV-Bench (brief §10): fresh repos FORGE has never seen, in Pyth
 | `py-migration` | Python | dependency migration | ✅ pass | $0.008 | 80s | done |
 | `ts-bugfix` | TypeScript | bug fix | ✅ pass | $0.003 | 45s | done |
 | `ts-feature` | TypeScript | feature | ✅ pass | $0.006 | 52s | done |
+| `go-bugfix` | Go | bug fix | ✅ pass | $0.003 | 63s | done |
 | `mixed-bugfix` | Python + TypeScript | bug fix (2 languages) | ✅ pass | $0.006 | 57s | done |

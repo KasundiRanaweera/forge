@@ -816,8 +816,8 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
   `forge.cli.main` switches stdout/stderr to UTF-8 (what JSON readers expect anyway). Test:
   `test_piped_output_is_utf8_even_on_a_cp1252_system`. Earlier the SWE-bench runner only worked
   around it by setting `PYTHONIOENCODING`; now FORGE itself is fixed.
-- ✅ **Result: 8/8 tasks passed** (Python ×5, TypeScript ×2, mixed ×1), mean **$0.005/task**.
-  The Go task needs Go installed (see `docs/ndv-readiness.md`).
+- ✅ **Result: 9/9 tasks passed** (Python ×5, TypeScript ×2, Go ×1, mixed ×1), mean **$0.005/task**.
+  Details: `docs/ndv-readiness.md`.
 - *Viva:* "Why not the real NDV-Bench?" It's hidden; the examiner runs it. This shows FORGE handles
   the same kinds of tasks unattended on repos it has never seen, in every listed language.
 
@@ -836,4 +836,15 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
 - *Viva:* "Your SWE-bench prompt was tuned on tasks from the sample?" Yes, 7 of them. Without
   those 7, the rate is 28/43 = 65%, so they don't explain the result. (Report §7.1.)
 
-- **Next:** Go task (once Go is installed), then the D6 ten-minute demo script and viva practice.
+- **Bug found while preparing the demo: subagents were missing in other repos (FR-06).** FORGE
+  only looked for agent files in `~/.forge/agents` and in the *current* repo's `.forge/agents`. The six
+  shipped agents live in this project's `.forge/agents`, so running FORGE in any other repo (NDV-Bench,
+  the viva's unseen repo) gave it **no** Explorer, Architect, etc. Fix: `builtin_agents_dir()` in
+  `orchestrator/subagents.py` always loads them first (from this source checkout, or bundled into the
+  wheel by `pyproject.toml`'s `force-include`), then user, then project files override by name.
+  Test: `test_shipped_agents_exist_in_any_repo`. The prompt now lists the agents in every repo, so the
+  3 cassettes were re-recorded ($0.016); cache-hit rate **84.7%**.
+- **Go installed** (official zip into `%LOCALAPPDATA%\Programs\go`, added to your user PATH; no admin
+  needed). The Go task passed: **NDV readiness 9/9**.
+
+- **Next:** the D6 ten-minute demo script, then viva practice.

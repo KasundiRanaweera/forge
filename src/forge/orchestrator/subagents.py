@@ -72,12 +72,20 @@ def parse_agent_file(text: str, source: str = "") -> SubagentSpec:
                         prompt=body.strip(), writes=bool(meta.get("writes", False)))
 
 
+def builtin_agents_dir() -> Path:
+    """The 6 shipped agents (FR-06), so they exist in any repo: bundled in an installed wheel,
+    or this source checkout's own .forge/agents (how `uv sync` installs FORGE)."""
+    here = Path(__file__).resolve()
+    bundled = here.parents[1] / "agents"
+    return bundled if bundled.is_dir() else here.parents[3] / ".forge" / "agents"
+
+
 def load_specs(root: Path, home: Path | None = None) -> dict[str, SubagentSpec]:
     specs: dict[str, SubagentSpec] = {}
-    for folder in ((home or Path.home()) / ".forge" / "agents", root / ".forge" / "agents"):
+    for folder in (builtin_agents_dir(), (home or Path.home()) / ".forge" / "agents", root / ".forge" / "agents"):
         for f in sorted(folder.glob("*.md")) if folder.is_dir() else []:
             spec = parse_agent_file(f.read_text(encoding="utf-8"), str(f))
-            specs[spec.name] = spec  # project overrides user
+            specs[spec.name] = spec  # project overrides user overrides built-in
     return specs
 
 

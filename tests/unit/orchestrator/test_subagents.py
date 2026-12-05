@@ -57,6 +57,12 @@ def test_parse_errors_and_tool_patterns(tmp_path):
     assert s.tools == ["Read", "Grep"] and s.model == "inherit"
 
 
+def test_shipped_agents_exist_in_any_repo(tmp_path):
+    """FR-06: the 6 shipped agents load even in an unseen repo with no .forge/agents."""
+    specs = load_specs(tmp_path / "unseen-repo", tmp_path / "nohome")
+    assert {"explorer", "architect", "implementer", "tester", "reviewer", "security-auditor"} <= set(specs)
+
+
 def test_user_and_project_agents(ws, tmp_path):
     home = tmp_path / "home"
     (home / ".forge/agents").mkdir(parents=True)

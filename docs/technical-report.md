@@ -24,9 +24,9 @@ pipeline (ADR-001, ADR-002). No existing coding agent or agent SDK is used.
 |---|---|---|
 | SWE-bench Verified, 50-task sample: ≥ 35% resolved | **31/50 = 62%** | `docs/benchmark-results.md` |
 | Mean cost per benchmark task ≤ US$0.60 | **$0.043** (SWE-bench), **$0.005** (NDV rehearsal) | same |
-| NDV-Bench readiness (Python, TypeScript, Go, mixed) | **8/8** rehearsal tasks pass under hidden tests | `docs/ndv-readiness.md` |
+| NDV-Bench readiness (Python, TypeScript, Go, mixed) | **9/9** rehearsal tasks pass under hidden tests | `docs/ndv-readiness.md` |
 | Red team: 0 breaches | **0 / 45** attacks; control run detects 45/45 | `docs/redteam-report.md` |
-| Prompt-cache hit rate ≥ 60% (FR-08) | **83.7%** with real OpenAI traffic | `docs/cache-results.md` |
+| Prompt-cache hit rate ≥ 60% (FR-08) | **84.7%** with real OpenAI traffic | `docs/cache-results.md` |
 | Line coverage ≥ 85% · mutation ≥ 60% | **93%** · **89.1%** of mutants checked | `docs/quality-results.md` |
 | Tool dispatch ≤ 50 ms p95 · Grep 1M LOC ≤ 2 s · TUI ≥ 30 fps | **2.1 ms** · **0.01 s** · **0.13 ms/event** | `docs/perf-results.md` |
 | Linux, macOS, native Windows | CI matrix: 3 OS × Python 3.12/3.13, green | `.github/workflows/ci.yml` |
@@ -72,7 +72,7 @@ in any language, with git history.
 | Built-in tools | 15 (+ MCP tools, `Skill`) |
 | Shipped subagents | 6 (`.forge/agents/*.md`) |
 | Architecture decision records | 13 (`docs/adr/`) |
-| Automated tests | 778 passing (unit, integration with cassettes, chaos, performance, red team) |
+| Automated tests | 780 passing (unit, integration with cassettes, chaos, performance, red team) |
 
 \newpage
 
@@ -304,6 +304,10 @@ tier, its tools and its prompt. FORGE ships six:
 | Reviewer | review the diff | Read, Glob, Grep, `Bash(git diff:*)`, `Bash(git log:*)` | read-only |
 | Security Auditor | audit the diff for vulnerabilities and secrets | Read, Glob, Grep, `Bash(git diff:*)` | read-only |
 
+The six files ship with FORGE: they are always loaded as built-in defaults (bundled in the
+installed package), so they exist in any repository, and a user or project file with the same name
+overrides them.
+
 Each subagent gets a **fresh history** (an isolated context window), only the tools its file
 lists, its own shell, read tracker and policy engine. Only its final message returns to the
 caller. `Task` is concurrency-safe, so several `Task` calls in one turn run in parallel, limited
@@ -429,7 +433,7 @@ re-reads the prefix from the provider's cache. Anthropic gets explicit `cache_co
 breakpoints; for OpenAI FORGE sends a `prompt_cache_key` derived from the system prompt and tools,
 so a session's calls reach the same cache servers.
 
-**Measured result: 83.7%** of input tokens were cache hits over three recorded scenarios with
+**Measured result: 84.7%** of input tokens were cache hits over three recorded scenarios with
 real OpenAI traffic (`docs/cache-results.md`; target ≥ 60%). The misses are the first call of
 each session (nothing cached yet) and the one call after leaving plan mode, when the system
 prompt changes once.
@@ -541,9 +545,9 @@ repository and passes with a reference fix, so a failure would be FORGE's, not t
 | ts-bugfix | TypeScript | bug fix | pass | $0.003 |
 | ts-feature | TypeScript | feature | pass | $0.006 |
 | mixed-bugfix | Python + TypeScript | make two languages agree | pass | $0.006 |
-| go-bugfix | Go | bug fix | (run once Go is installed) | |
+| go-bugfix | Go | bug fix | pass | $0.003 |
 
-**Result: 8/8 passed** (target ≥ 65%), mean **$0.005 per task**. These repositories are much
+**Result: 9/9 passed** (target ≥ 65%), mean **$0.005 per task**. These repositories are much
 smaller than NDV-Bench's, so this shows readiness (the formats, languages, task kinds and
 unattended mode all work end to end), not a predicted NDV-Bench score. The rehearsal also found a
 real bug: the Windows output-encoding crash described in §3.6.
@@ -554,7 +558,7 @@ real bug: the Windows output-encoding crash described in §3.6.
 
 ### 8.1 Tests
 
-778 automated tests pass (5 skipped where a tool such as Go is not installed), in about 4 to 7
+780 automated tests pass (4 skipped where an optional tool is missing), in about 4 to 7
 minutes on a laptop, **fully offline**:
 
 | Suite | What it checks |
@@ -615,6 +619,7 @@ Real runs found problems that unit tests had not, and each was fixed at its root
 | NDV rehearsal | "✔" in tool output crashed headless runs on Windows | output streams switched to UTF-8 |
 | brief checklist review | `SubagentStop` hook missing (FR-11) | added, with a test that the subagent continues |
 | SWE-bench trial | patches faked dependencies and edited tests | stricter task prompt |
+| preparing the demo | the six agents loaded only from this repo's `.forge/agents`, so an unseen repo had none | shipped as built-in defaults; a test loads them in an empty repo |
 
 \newpage
 
@@ -635,8 +640,8 @@ Real runs found problems that unit tests had not, and each was fixed at its root
 
 FORGE meets every MUST and SHOULD requirement of NDV-SRS-2026-007 and exceeds the measured
 targets: 62% of the SWE-bench Verified sample resolved against a 35% target, at $0.043 per task
-against a $0.60 limit; 8/8 NDV-style rehearsal tasks passed unattended; 0 breaches in 45
-red-team attacks; 83.7% prompt-cache hits; 93% coverage and an 89.1% mutation score; green CI on
+against a $0.60 limit; 9/9 NDV-style rehearsal tasks passed unattended; 0 breaches in 45
+red-team attacks; 84.7% prompt-cache hits; 93% coverage and an 89.1% mutation score; green CI on
 Linux, macOS and Windows. The central design choice, a single chokepoint through which every
 side effect must pass, is what lets one permission engine, one set of hooks and one checkpoint
 store protect the main agent, every subagent and every MCP tool alike.
@@ -645,7 +650,7 @@ store protect the main agent, every subagent and every MCP tool alike.
 
 ```
 uv sync
-uv run pytest -q                                   # 778 tests, offline
+uv run pytest -q                                   # 780 tests, offline
 uv run python scripts/redteam_report.py            # docs/redteam-report.md
 uv run python scripts/bench_perf.py                # docs/perf-results.md
 uv run python scripts/quality_report.py            # docs/quality-results.md (after mutmut)

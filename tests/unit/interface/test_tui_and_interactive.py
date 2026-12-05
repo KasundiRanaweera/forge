@@ -171,7 +171,7 @@ def test_repl_session_with_slash_commands(ws, monkeypatch):
              Turn("Changed the greeting.")]
     code, out, p = run_repl(ws, monkeypatch, lines, turns)
     assert code == 0
-    for needle in ("Commands:", "no subagents found", "files", "tokens", "cache read", "(empty)",
+    for needle in ("Commands:", "security-auditor", "files", "tokens", "cache read", "(empty)",
                    "no verification commands", "FORGE.local.md", "nothing to remember", "mode → accept-edits",
                    "Changed the greeting.", "1: change the readme", "no turn 9", "restored 1 file",
                    "compacted to", "not a git repository"):

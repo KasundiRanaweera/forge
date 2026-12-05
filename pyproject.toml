@@ -49,6 +49,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/forge"]
 
+[tool.hatch.build.targets.wheel.force-include]
+".forge/agents" = "forge/agents"  # the 6 shipped subagents travel with an installed FORGE
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
