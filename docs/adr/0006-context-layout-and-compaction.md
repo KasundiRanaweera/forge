@@ -12,9 +12,9 @@ retrievable full copy, and ≥60% prompt-cache hit rate.
   hash, so each message is counted once); OpenAI via `tiktoken` with the model's encoding plus
   the documented per-message overhead.
 - **Prompt order** (most stable first):
-  1. system prompt + tool schemas sorted by name — cache breakpoint
-  2. FORGE.md memory + subagent list — cache breakpoint
-  3. compacted summary of older turns — cache breakpoint
+  1. system prompt + tool schemas sorted by name (cache breakpoint)
+  2. FORGE.md memory + subagent list (cache breakpoint)
+  3. compacted summary of older turns (cache breakpoint)
   4. recent turns (append-only)
   Nothing earlier in the prompt ever changes mid-session except at compaction, so every turn
   re-reads the prefix from cache. Anthropic uses explicit `cache_control`; OpenAI caches

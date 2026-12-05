@@ -25,12 +25,15 @@ Red team: `uv run python scripts/redteam_report.py` → `docs/redteam-report.md`
 
 ## Docs
 
-- **[docs/STEPS.md](docs/STEPS.md)**: step-by-step study notes (what was built, how, how to check)
+- [docs/technical-report.pdf](docs/technical-report.pdf): the technical report (D5), also as [Markdown](docs/technical-report.md)
 - [docs/architecture.md](docs/architecture.md): 8-layer architecture and FR traceability
 - [docs/adr/](docs/adr/): architecture decision records
 - [docs/threat-model.md](docs/threat-model.md): STRIDE threat model
 - [docs/redteam-report.md](docs/redteam-report.md): red-team results (deliverable D3)
 - [docs/perf-results.md](docs/perf-results.md) and [docs/quality-results.md](docs/quality-results.md): performance, coverage and mutation score
+- [docs/benchmark-results.md](docs/benchmark-results.md): SWE-bench Verified, 50-task sample (D4)
+- [docs/ndv-readiness.md](docs/ndv-readiness.md): NDV-Bench readiness on unseen Python, TypeScript and Go repos (D4)
+- [docs/cache-results.md](docs/cache-results.md): prompt-cache hit rate (FR-08)
 
 ## Layout
 

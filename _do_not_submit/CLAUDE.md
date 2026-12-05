@@ -11,7 +11,7 @@
   own. Claude Code is only the assistant used while building it.
 
 ## Where things are
-- `docs/STEPS.md`: the step-by-step study guide (what was done, how, problems fixed, viva Q&A).
+- `_do_not_submit/STEPS.md`: the step-by-step study guide (what was done, how, problems fixed, viva Q&A).
   **Read it first. Update it after every step**, in simple language, in the same format.
 - `docs/architecture.md`: 8 layers, FR/NFR traceability table, NFR evidence table.
 - `docs/adr/`: decision records 0001–0013. Add a new ADR for any new design decision.
@@ -24,7 +24,7 @@
 ## Status (3 Dec 2026)
 - Done: Steps 1–4 and Step 5A (FR-01 to FR-17). 763 tests, coverage 94%, mutation 89.1%,
   red team 0/45, CI green on all 3 operating systems.
-- Step 5B (details in docs/STEPS.md, "Step 5B"):
+- Step 5B (details in _do_not_submit/STEPS.md, "Step 5B"):
   - Providers: `openai:gpt-5-mini` (main; $5 prepaid credit, so spend carefully),
     `groq:openai/gpt-oss-120b` (fast tier + failover; free tier, 8k tokens/min),
     `ollama:llama3.1:8b` (local, practice only). Keys are only in env vars, never in files.

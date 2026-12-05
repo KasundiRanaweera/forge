@@ -15,3 +15,6 @@ htmlcov/
 
 # mutation testing working copy
 mutants/
+
+# raw SWE-bench grader logs (names contain ":"; summary is in benchmarks/swebench/final)
+_do_not_submit/swebench-grader-logs/

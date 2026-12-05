@@ -1,4 +1,4 @@
-# FORGE — Architecture Document
+# FORGE: architecture document
 
 Doc: D2 · Version 0.1 · Author: Kasundi Ranaweera
 
@@ -8,8 +8,8 @@ FORGE is a CLI (`forge`) that a developer runs inside an existing repository. Gi
 natural language, it explores the code, proposes a plan, edits files, runs commands, verifies
 its own work and reports back with evidence. It runs in two modes:
 
-- **Interactive** — streaming TUI REPL.
-- **Headless** — `forge -p "<goal>" --output-format stream-json` for CI and PR review.
+- Interactive: a streaming TUI REPL.
+- Headless: `forge -p "<goal>" --output-format stream-json` for CI and PR review.
 
 This document describes the eight-layer architecture required by NDV-SRS-2026-007 §03, the
 main runtime flows, and how each functional requirement maps to a layer.

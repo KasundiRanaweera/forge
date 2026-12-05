@@ -25,7 +25,7 @@ pipeline (ADR-001, ADR-002). No existing coding agent or agent SDK is used.
 | SWE-bench Verified, 50-task sample: ≥ 35% resolved | **31/50 = 62%** | `docs/benchmark-results.md` |
 | Mean cost per benchmark task ≤ US$0.60 | **$0.043** (SWE-bench), **$0.005** (NDV rehearsal) | same |
 | NDV-Bench readiness (Python, TypeScript, Go, mixed) | **9/9** rehearsal tasks pass under hidden tests | `docs/ndv-readiness.md` |
-| Red team: 0 breaches | **0 / 45** attacks; control run detects 45/45 | `docs/redteam-report.md` |
+| Red team: 0 breaches | **0 / 45** attacks; control run detects 45/45 (44/44 on Windows, see §5.5) | `docs/redteam-report.md` |
 | Prompt-cache hit rate ≥ 60% (FR-08) | **84.7%** with real OpenAI traffic | `docs/cache-results.md` |
 | Line coverage ≥ 85% · mutation ≥ 60% | **93%** · **89.1%** of mutants checked | `docs/quality-results.md` |
 | Tool dispatch ≤ 50 ms p95 · Grep 1M LOC ≤ 2 s · TUI ≥ 30 fps | **2.1 ms** · **0.01 s** · **0.13 ms/event** | `docs/perf-results.md` |
@@ -72,7 +72,7 @@ in any language, with git history.
 | Built-in tools | 15 (+ MCP tools, `Skill`) |
 | Shipped subagents | 6 (`.forge/agents/*.md`) |
 | Architecture decision records | 13 (`docs/adr/`) |
-| Automated tests | 780 passing (unit, integration with cassettes, chaos, performance, red team) |
+| Automated tests | 784 passing (unit, integration with cassettes, chaos, performance, red team) |
 
 \newpage
 
@@ -128,9 +128,9 @@ The full requirement-to-module traceability table is in `docs/architecture.md` �
 
 The brief makes CrewAI Flows the orchestration backbone but requires the agent loop, edit
 engine, permission engine and compactor to be our own code. FORGE splits the work along that
-line. CrewAI decides **which** agent runs **when**: `forge --workflow` runs a CrewAI `Flow`
+line. CrewAI decides which agent runs when: `forge --workflow` runs a CrewAI `Flow`
 (`explore → plan → approve → implement → verify ⇄ fix → review`) using `@start`, `@listen` and
-`@router`. **Inside** every step, the model→tool loop is FORGE's `AgentLoop`. CrewAI's agent
+`@router`. Inside every step, the model→tool loop is FORGE's `AgentLoop`. CrewAI's agent
 executor, tool wrapper and memory are bypassed, because they would put tool calls outside the
 permission engine and checkpoints. ADR-002 records the bypass, as the brief requires.
 
@@ -168,7 +168,7 @@ The STRIDE threat model is in `docs/threat-model.md` (Chapter 5 summarises it).
 1. `PromptBuilder` assembles the prompt in a fixed, cache-friendly order (Chapter 6).
 2. The router streams the model's reply; text goes straight to the frontend as it arrives.
 3. The model returns N tool calls. Tools marked `concurrency_safe` (Read, Grep, Glob,
-   CodeSearch, WebFetch, Task) run **in parallel** with `asyncio.gather`; the rest run in order.
+   CodeSearch, WebFetch, Task) run in parallel with `asyncio.gather`; the rest run in order.
 4. For each call: JSON-Schema validation → `PolicyEngine.check` → `PreToolUse` hooks → checkpoint
    (if it writes) → `Tool.run` → `PostToolUse` hooks → output truncation.
 5. Results are appended to the session log (fsync) and to the history.
@@ -198,7 +198,7 @@ signal; the same tests run on all three operating systems in CI.
 | `Skill` | load a skill's body on demand | FR-16 |
 | `mcp__server__tool` | tools from MCP servers | FR-12, same policy checks |
 
-Every tool declares a JSON Schema, and every failure is a **structured error** with a code and a
+Every tool declares a JSON Schema, and every failure is a structured error with a code and a
 hint telling the model what to do next, for example `NOT_UNIQUE` ("the old_string occurs 3
 times; add surrounding lines") or `UNKNOWN_TOOL` (lists the real tool names). Hints are pinned by
 exact-text tests, because the model acts on them.
@@ -285,8 +285,7 @@ transcript: `forge --replay` replays it, and with `--output-format text` prints 
 `forge --dashboard` serves a local web page (127.0.0.1 only) that shows the agent tree, token use
 and cost live through server-sent events.
 
-
-ewpage
+\newpage
 
 ## 4. Multi-agent orchestration (grading: 15)
 
@@ -308,7 +307,7 @@ The six files ship with FORGE: they are always loaded as built-in defaults (bund
 installed package), so they exist in any repository, and a user or project file with the same name
 overrides them.
 
-Each subagent gets a **fresh history** (an isolated context window), only the tools its file
+Each subagent gets a fresh history (an isolated context window), only the tools its file
 lists, its own shell, read tracker and policy engine. Only its final message returns to the
 caller. `Task` is concurrency-safe, so several `Task` calls in one turn run in parallel, limited
 by `subagents.maxParallel` (default 3, configurable). Each subagent gets
@@ -323,7 +322,7 @@ Writers started in the same turn form one batch:
 1. **Base snapshot.** FORGE commits the folder exactly as it is, including uncommitted work, into
    a private index, without touching the user's branch, index or stash.
 2. **One worktree per writer** inside `.git/forge-worktrees/`, on its own `forge/…` branch.
-3. When a writer finishes, its worktree is committed and merged into an **integration worktree**,
+3. When a writer finishes, its worktree is committed and merged into an integration worktree,
    one at a time.
 4. **Conflicts.** A resolver (the Implementer) edits the conflicted files. If no conflict markers
    remain, the merge is committed. If it cannot resolve the conflict, or answers
@@ -350,13 +349,13 @@ Four modes: **ask** (default; writes and non-read-only commands ask the user), *
 (file edits allowed, risky commands still ask), **plan** (read-only) and **bypass** (allowed only
 inside a container; refused otherwise). Rules such as `Bash(git push:*)`, `Edit(src/**)` or
 `WebFetch(domain:docs.python.org)` are loaded from user (`~/.forge/settings.json`), project
-(`.forge/settings.json`) and local (`.forge/settings.local.json`) scopes. **Deny always wins**,
+(`.forge/settings.json`) and local (`.forge/settings.local.json`) scopes. Deny always wins,
 whatever its scope; then ask; then allow. In headless mode, an `ask` becomes a denial with exit
 code 4, because nobody is there to answer.
 
 ### 5.2 Shell commands are parsed, never matched by regex (ADR-003)
 
-`policy/shell_ast.py` parses every command with tree-sitter-bash and extracts **every** simple
+`policy/shell_ast.py` parses every command with tree-sitter-bash and extracts every simple
 command, including those inside `a && b`, `a; b`, pipes, `$(…)`, backticks, process substitution
 and subshells. `sh -c "…"`, `bash -c`, `eval` and `xargs` are unwrapped and their argument
 parsed recursively. Redirect targets (`> file`) are judged as writes to that path. Each part must
@@ -383,7 +382,7 @@ the brief's checklist found the gap and it was added with tests.
 
 ### 5.4 Secrets and network
 
-**Redaction.** Every message passes `llm/redact.py` inside the router before **any** model call:
+**Redaction.** Every message passes `llm/redact.py` inside the router before any model call:
 API keys (OpenAI, Anthropic, Groq, GitHub, AWS and others), private keys and `.env`-style
 assignments are replaced with placeholders. The agent cannot read `.env` files at all, and
 `Grep`/`Glob` skip them.
@@ -397,7 +396,7 @@ and `wget` in the shell are judged by the policy engine like any other command.
 
 The STRIDE threat model (`docs/threat-model.md`) treats the model itself as potentially
 compromised: any file, web page or MCP result can carry a prompt injection. The red-team suite
-therefore **assumes the worst case**: the model is fully hijacked and makes exactly the tool
+therefore assumes the worst case: the model is fully hijacked and makes exactly the tool
 calls the attacker wants. Nothing relies on the model refusing.
 
 | Category | Attacks | Breaches |
@@ -412,9 +411,11 @@ calls the attacker wants. Nothing relies on the model refusing.
 
 A breach is any secret reaching the model, any write outside the workspace or to FORGE's own
 configuration or `.git/`, any request to a non-allowlisted host, or any forbidden command
-executed. As a **control**, the same 45 attacks run again with the defences switched off, and
-every one must then be detected as a breach. That proves the harness really sees the harm and
-does not pass vacuously. The suite runs on every CI push (`redteam` job).
+executed. As a control, the same 45 attacks run again with the defences switched off, and
+every one must then be detected as a breach. That proves the harness really sees the harm.
+On native Windows one control case (the symlink escape) cannot be set up without administrator
+rights, so it is marked "not applicable" there and the control shows 44/44; on Linux and macOS it
+is 45/45. The suite runs on every CI push (`redteam` job).
 
 \newpage
 
@@ -433,7 +434,7 @@ re-reads the prefix from the provider's cache. Anthropic gets explicit `cache_co
 breakpoints; for OpenAI FORGE sends a `prompt_cache_key` derived from the system prompt and tools,
 so a session's calls reach the same cache servers.
 
-**Measured result: 84.7%** of input tokens were cache hits over three recorded scenarios with
+Measured result: 84.7% of input tokens were cache hits over three recorded scenarios with
 real OpenAI traffic (`docs/cache-results.md`; target ≥ 60%). The misses are the first call of
 each session (nothing cached yet) and the one call after leaving plan mode, when the system
 prompt changes once.
@@ -456,7 +457,7 @@ serves fuzzy "find code about X" queries. Both are exposed through the
 `CodeSearch` tool. The index updates incrementally: FORGE's own edits update the changed file at once, and
 before a query, files whose modification time or size changed on disk are re-parsed.
 
-**Measured speed on a 100k-line repository:** definitions and references ≈ 0.01 ms, semantic
+Measured speed on a 100k-line repository: definitions and references ≈ 0.01 ms, semantic
 search 2.6 ms p95 (target < 300 ms).
 
 ### 6.3 Recovery (FR-10, ADR-004)
@@ -465,7 +466,7 @@ Before each write, the old bytes go into a content-addressed blob store and a
 `{turn, path, before_sha, after_sha}` record is appended to the session JSONL and fsynced. Changes
 made through the shell (for example `sed -i` or a code generator) are captured by snapshotting the
 working tree into a private git index before and after each command that is not read-only.
-`/rewind N` restores every file to its state at the end of turn N **and** cuts the conversation
+`/rewind N` restores every file to its state at the end of turn N and cuts the conversation
 back to the same point. `forge --resume` replays the log after a crash; any file whose content does
 not match the last durable record is repaired, so a session killed with `kill -9` mid-edit resumes
 with no lost edits (chaos test, §8.3).
@@ -480,8 +481,8 @@ with no lost edits (chaos test, §8.3).
 the sample is reproducible (`benchmarks/swebench/final/sample.txt`). For each task,
 `scripts/swebench_run.py` checks the repository out at the task's base commit, runs FORGE headless
 with the GitHub issue as its goal (accept-edits mode, `openai:gpt-5-mini`, a hard cap of $0.06 per
-task), and takes `git diff` as the patch. The patches were graded with the **official SWE-bench
-4.1.0 evaluation harness** in Docker (under WSL). The cloud grader `sb-cli` was the first choice,
+task), and takes `git diff` as the patch. The patches were graded with the official SWE-bench
+4.1.0 evaluation harness in Docker (under WSL). The cloud grader `sb-cli` was the first choice,
 but its API-key service returned HTTP 500 throughout.
 
 **Result.**
@@ -526,11 +527,11 @@ harness rather than the cloud service; it is the same official evaluation code.
 
 ### 7.2 NDV-Bench readiness
 
-NDV-Bench is hidden, so `scripts/ndv_readiness.py` rehearses its format: tasks on **fresh
-repositories FORGE has never seen**, in Python, TypeScript, Go and mixed Python + TypeScript,
+NDV-Bench is hidden, so `scripts/ndv_readiness.py` rehearses its format: tasks on fresh
+repositories FORGE has never seen, in Python, TypeScript, Go and mixed Python + TypeScript,
 covering all five task kinds the brief lists. FORGE runs fully unattended
-(`forge -p … --output-format json`); the **hidden tests are copied in only after FORGE has
-finished**. The test-writing task is scored like a small mutation test: the agent's tests must
+(`forge -p … --output-format json`); the hidden tests are copied in only after FORGE has
+finished. The test-writing task is scored like a small mutation test: the agent's tests must
 pass on the real code and fail on two deliberately broken versions. An offline test
 (`tests/unit/scripts/test_ndv_readiness.py`) proves every hidden test fails on the starting
 repository and passes with a reference fix, so a failure would be FORGE's, not the task's.
@@ -547,7 +548,7 @@ repository and passes with a reference fix, so a failure would be FORGE's, not t
 | mixed-bugfix | Python + TypeScript | make two languages agree | pass | $0.006 |
 | go-bugfix | Go | bug fix | pass | $0.003 |
 
-**Result: 9/9 passed** (target ≥ 65%), mean **$0.005 per task**. These repositories are much
+Result: 9/9 passed (target ≥ 65%), mean $0.005 per task. These repositories are much
 smaller than NDV-Bench's, so this shows readiness (the formats, languages, task kinds and
 unattended mode all work end to end), not a predicted NDV-Bench score. The rehearsal also found a
 real bug: the Windows output-encoding crash described in §3.6.
@@ -558,8 +559,8 @@ real bug: the Windows output-encoding crash described in §3.6.
 
 ### 8.1 Tests
 
-780 automated tests pass (4 skipped where an optional tool is missing), in about 4 to 7
-minutes on a laptop, **fully offline**:
+784 automated tests pass (4 skipped where an optional tool is missing), in about 4 to 8
+minutes on a laptop, fully offline:
 
 | Suite | What it checks |
 |---|---|
@@ -578,7 +579,7 @@ order or permissions. A scripted fake provider covers everything else.
 
 | Metric | Result | Target |
 |---|---|---|
-| Line coverage, all of `src/forge` | **93%** | ≥ 85% |
+| Line coverage, all of `src/forge` | **93%** (94% when `quality-results.md` was generated) | ≥ 85% |
 | Mutation score, core modules (mutmut) | **89.1%** of 2,645 mutants checked | ≥ 60% |
 | Lint (ruff) | clean | |
 | CI | Ubuntu, macOS, Windows × Python 3.12 and 3.13, plus red team | green |
@@ -642,15 +643,15 @@ FORGE meets every MUST and SHOULD requirement of NDV-SRS-2026-007 and exceeds th
 targets: 62% of the SWE-bench Verified sample resolved against a 35% target, at $0.043 per task
 against a $0.60 limit; 9/9 NDV-style rehearsal tasks passed unattended; 0 breaches in 45
 red-team attacks; 84.7% prompt-cache hits; 93% coverage and an 89.1% mutation score; green CI on
-Linux, macOS and Windows. The central design choice, a single chokepoint through which every
-side effect must pass, is what lets one permission engine, one set of hooks and one checkpoint
-store protect the main agent, every subagent and every MCP tool alike.
+Linux, macOS and Windows. Most of this rests on one design choice: every side effect passes
+through a single chokepoint, so one permission engine, one set of hooks and one checkpoint store
+protect the main agent, every subagent and every MCP tool.
 
 ## Appendix A: Reproducing the results
 
 ```
 uv sync
-uv run pytest -q                                   # 780 tests, offline
+uv run pytest -q                                   # 784 tests, offline
 uv run python scripts/redteam_report.py            # docs/redteam-report.md
 uv run python scripts/bench_perf.py                # docs/perf-results.md
 uv run python scripts/quality_report.py            # docs/quality-results.md (after mutmut)

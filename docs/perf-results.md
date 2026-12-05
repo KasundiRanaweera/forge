@@ -1,4 +1,4 @@
-# FORGE — Performance results
+# FORGE: performance results
 
 Measured by `scripts/bench_perf.py` on Linux 6.18.44-fc-v880, Python 3.13.18, ripgrep yes, 2026-12-01.
 

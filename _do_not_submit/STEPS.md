@@ -847,7 +847,7 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
 - **Go installed** (official zip into `%LOCALAPPDATA%\Programs\go`, added to your user PATH; no admin
   needed). The Go task passed: **NDV readiness 9/9**.
 
-### 5B.5 D6: demo video script: `docs/demo-video-script.md`
+### 5B.5 D6: demo video script: `_do_not_submit/demo-video-script.md`
 - **What:** the brief asks for a 10-minute demo video. The script has 9 timed segments (intro,
   plan mode, subagents, safety, undo/resume, headless + budget, dashboard, results, wrap-up). Each
   segment lists the exact command to type and the words to say.
@@ -869,5 +869,18 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
 - *Viva:* "Why not show a real attack live?" Because the model refused it on its own, which would show
   the *model* is careful, not that *FORGE* is safe. The red-team suite assumes the model is already
   hijacked, so it tests FORGE's defences alone.
+
+### 5B.6 Getting the folder ready to submit
+- **One folder for everything that is not submitted: `_do_not_submit/`.** It holds this study guide,
+  the video script, the old root `CLAUDE.md` (instructions for the AI assistant used while building)
+  and the raw SWE-bench grader logs.
+- **`.gitattributes` marks that folder `export-ignore`.** So `git archive` makes a clean zip without
+  it, and without `.env`, `.venv` or any other ignored file (only files in git go into the zip).
+- **Documents checked:** the technical report had a broken page break, so the PDF showed the word
+  "ewpage" on page 8. It's fixed, and the numbers were updated (784 tests; the red-team control shows
+  44/44 on Windows because the symlink case needs admin rights). The PDF is now 20 pages.
+- *Viva:* "Why is the control 44/44 on Windows and 45/45 elsewhere?" Making a symlink on Windows
+  needs administrator rights, so that one attack can't be set up there. The attack itself is still
+  run and is still contained.
 
 - **Next:** record the video (Kasundi), then viva practice.

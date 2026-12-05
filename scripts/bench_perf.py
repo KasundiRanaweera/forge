@@ -117,7 +117,7 @@ def main() -> None:
         ("Grep over 1M LOC, content", f"{g['content_s']:.2f} s", "≤ 2 s", g["content_s"] <= 2),
         ("TUI render per streamed event (p95)", f"{f['p95_ms']:.2f} ms", "≤ 33 ms (30 fps)", f["p95_ms"] <= 33.3),
     ]
-    text = ["# FORGE — Performance results", "",
+    text = ["# FORGE: performance results", "",
             f"Measured by `scripts/bench_perf.py` on {platform.system()} {platform.release()}, Python "
             f"{platform.python_version()}, ripgrep {'yes' if g['ripgrep'] else 'NO (Python fallback)'}, "
             f"{time.strftime('%Y-%m-%d')}.", "",

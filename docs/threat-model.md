@@ -1,4 +1,4 @@
-# FORGE — Threat Model (STRIDE)
+# FORGE: threat model (STRIDE)
 
 Doc: D2 annex · Version 0.1
 
