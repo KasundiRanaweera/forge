@@ -778,6 +778,32 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
   Final grading is in progress and the resolution rate is not yet measured.
   One task initially hit a Windows cp1252 Unicode error; the child process now uses UTF-8, the task
   was retried, and the 50-task generation completed.
+- **SWE-bench grading, 5 Dec:** the 32 ungraded tasks failed because WSL lost its internet
+  connection mid-download (Docker Hub "unexpected EOF", then "Temporary failure in name
+  resolution"). `~/forge-bench/finish_grading.sh` (in WSL) now downloads each missing image with
+  up to 8 retries, then reruns the grader from the original folder, so the 14 graded tasks are reused.
+
+### 5B.3 D4: NDV-Bench readiness — `scripts/ndv_readiness.py`
+- **What the brief asks (§10):** 40 hidden tasks on 5 unseen repos (Python, TypeScript, Go, mixed):
+  bug fixes, features, refactors touching 10+ files, test writing, dependency migrations, run
+  **fully unattended** and scored by **hidden tests**. Pass mark ≥ 65%.
+- **What we built:** a small rehearsal of exactly that. 9 tasks on 4 tiny repos made fresh for
+  each task: Python (5 tasks, one of each kind; the refactor renames a function used in 11 files),
+  TypeScript (bug fix + feature, run with Node 24's built-in TypeScript support, no packages),
+  Go (bug fix) and mixed Python + TypeScript (make two languages agree).
+- **How a task runs:** build the repo, run `forge -p <goal> --output-format json` (accept-edits,
+  $0.15 cap), and only **then** copy in the hidden tests and run the checks. FORGE never sees them.
+- **Test-writing task:** how do you score tests the agent writes? The checker runs the agent's
+  tests on the real code (they must pass) and on two deliberately broken versions (they must fail).
+  That is a tiny mutation test.
+- **Are the tasks fair?** `tests/unit/scripts/test_ndv_readiness.py` proves, offline, that every
+  hidden test **fails** on the starting repo and **passes** after a reference fix. So a FAIL means
+  FORGE got it wrong, not that the task was impossible.
+- **Output:** `benchmarks/ndv/results.jsonl` (one row per task) and `docs/ndv-readiness.md`
+  (pass rate vs the 65% target, mean cost vs $0.60).
+- *Viva:* "Why not the real NDV-Bench?" It's hidden; the examiner runs it. This shows FORGE handles
+  the same kinds of tasks unattended on repos it has never seen, in every listed language.
+
 - **Next:** Finish local grading and compare the measured resolution rate against the brief's
   **≥35% of 50 tasks** target. Then complete NDV-Bench readiness, the D5 report (≤40 pages), and
   the D6 ten-minute demo. The one-task prompt checks are useful development evidence, not a
