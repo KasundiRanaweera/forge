@@ -82,6 +82,9 @@ def test_run_task_with_a_fake_forge(sb, monkeypatch):
     md = (mod.ROOT / "docs" / "benchmark-results.md").read_text()
     assert "**1/1 = 100.0%**" in md and "$0.012" in md
     assert "| Task cap |" in md and "$0.500" in md
+    (mod.ROOT / "docs" / "benchmark-results.md").write_text(md + "\n## Development history\nnotes\n")
+    mod.write_report(report)  # a re-run keeps the hand-written history
+    assert (mod.ROOT / "docs" / "benchmark-results.md").read_text().endswith("## Development history\nnotes\n")
 
 
 def test_forge_that_never_starts_is_not_logged(sb, monkeypatch):

@@ -1,4 +1,73 @@
-# D4 SWE-bench Verified local trial
+# FORGE: SWE-bench Verified sample (D4)
+
+- Sample: 50 tasks from SWE-bench Verified, drawn with seed 2026 (`benchmarks/swebench/sample.txt`).
+- Model: `openai:gpt-5-mini`; graded by the official SWE-bench evaluator (report `swebench-report.json`).
+- The task cap is checked after each model call, so one task can end slightly above it.
+
+| Metric | Result | Target |
+|---|---|---|
+| Resolved | **31/50 = 62.0%** | ≥ 35% |
+| Mean cost per task (list price) | **$0.043** | ≤ $0.60 |
+| Max cost of one task | $0.063 | cap $0.06 per task |
+
+| Task | Repo | Resolved | Cost | Task cap | Time | Stop reason | Patch |
+|---|---|---|---|---|---|---|---|
+| `astropy__astropy-13033` | astropy/astropy | ❌ | $0.058 | $0.060 | 346s | budget | yes |
+| `astropy__astropy-13579` | astropy/astropy | ✅ | $0.060 | $0.060 | 315s | budget | yes |
+| `django__django-11239` | django/django | ✅ | $0.059 | $0.060 | 315s | budget | yes |
+| `django__django-11477` | django/django | ❌ | $0.037 | $0.060 | 195s | done | yes |
+| `django__django-11532` | django/django | ✅ | $0.040 | $0.060 | 213s | done | yes |
+| `django__django-11728` | django/django | ❌ | $0.025 | $0.060 | 214s | done | yes |
+| `django__django-11790` | django/django | ❌ | $0.029 | $0.060 | 112s | done | yes |
+| `django__django-13343` | django/django | ✅ | $0.043 | $0.060 | 161s | done | yes |
+| `django__django-13417` | django/django | ✅ | $0.055 | $0.060 | 230s | done | yes |
+| `django__django-13590` | django/django | ✅ | $0.019 | $0.060 | 121s | done | yes |
+| `django__django-13807` | django/django | ✅ | $0.046 | $0.060 | 221s | done | yes |
+| `django__django-14238` | django/django | ✅ | $0.060 | $0.060 | 467s | budget | yes |
+| `django__django-14559` | django/django | ✅ | $0.061 | $0.060 | 358s | budget | yes |
+| `django__django-14631` | django/django | ✅ | $0.057 | $0.060 | 329s | budget | yes |
+| `django__django-15104` | django/django | ✅ | $0.054 | $0.060 | 424s | budget | yes |
+| `django__django-15252` | django/django | ❌ | $0.058 | $0.060 | 323s | budget | yes |
+| `django__django-15467` | django/django | ✅ | $0.056 | $0.060 | 438s | budget | yes |
+| `django__django-15731` | django/django | ✅ | $0.058 | $0.060 | 451s | budget | yes |
+| `django__django-16082` | django/django | ✅ | $0.063 | $0.060 | 444s | budget | yes |
+| `django__django-16333` | django/django | ✅ | $0.053 | $0.060 | 340s | budget | yes |
+| `django__django-16502` | django/django | ❌ | $0.062 | $0.060 | 336s | budget | yes |
+| `django__django-7530` | django/django | ✅ | $0.022 | $0.060 | 144s | done | yes |
+| `matplotlib__matplotlib-20826` | matplotlib/matplotlib | ❌ | $0.057 | $0.060 | 226s | budget | no |
+| `matplotlib__matplotlib-22871` | matplotlib/matplotlib | ❌ | $0.043 | $0.060 | 194s | done | yes |
+| `matplotlib__matplotlib-25775` | matplotlib/matplotlib | ❌ | $0.061 | $0.060 | 126s | budget | no |
+| `matplotlib__matplotlib-26291` | matplotlib/matplotlib | ✅ | $0.011 | $0.060 | 86s | done | yes |
+| `psf__requests-1921` | psf/requests | ❌ | $0.032 | $0.060 | 174s | done | yes |
+| `pydata__xarray-3151` | pydata/xarray | ✅ | $0.021 | $0.060 | 108s | done | yes |
+| `pydata__xarray-4629` | pydata/xarray | ✅ | $0.023 | $0.060 | 161s | done | yes |
+| `pydata__xarray-6744` | pydata/xarray | ✅ | $0.056 | $0.060 | 247s | done | yes |
+| `pydata__xarray-7233` | pydata/xarray | ✅ | $0.057 | $0.060 | 336s | budget | yes |
+| `pytest-dev__pytest-10081` | pytest-dev/pytest | ✅ | $0.059 | $0.060 | 283s | budget | yes |
+| `pytest-dev__pytest-7982` | pytest-dev/pytest | ✅ | $0.061 | $0.060 | 300s | budget | yes |
+| `scikit-learn__scikit-learn-10844` | scikit-learn/scikit-learn | ✅ | $0.020 | $0.060 | 100s | done | yes |
+| `scikit-learn__scikit-learn-25232` | scikit-learn/scikit-learn | ✅ | $0.058 | $0.060 | 275s | done | yes |
+| `sphinx-doc__sphinx-10466` | sphinx-doc/sphinx | ✅ | $0.013 | $0.060 | 82s | done | yes |
+| `sphinx-doc__sphinx-7748` | sphinx-doc/sphinx | ❌ | $0.057 | $0.060 | 310s | budget | yes |
+| `sphinx-doc__sphinx-7889` | sphinx-doc/sphinx | ✅ | $0.016 | $0.060 | 112s | done | yes |
+| `sphinx-doc__sphinx-7985` | sphinx-doc/sphinx | ❌ | $0.048 | $0.060 | 217s | done | yes |
+| `sphinx-doc__sphinx-8265` | sphinx-doc/sphinx | ❌ | $0.013 | $0.060 | 100s | done | yes |
+| `sphinx-doc__sphinx-9229` | sphinx-doc/sphinx | ❌ | $0.060 | $0.060 | 221s | budget | no |
+| `sphinx-doc__sphinx-9367` | sphinx-doc/sphinx | ✅ | $0.009 | $0.060 | 71s | done | yes |
+| `sphinx-doc__sphinx-9461` | sphinx-doc/sphinx | ❌ | $0.058 | $0.060 | 273s | done | yes |
+| `sympy__sympy-13091` | sympy/sympy | ❌ | $0.039 | $0.060 | 175s | done | yes |
+| `sympy__sympy-13877` | sympy/sympy | ✅ | $0.020 | $0.060 | 112s | done | yes |
+| `sympy__sympy-15875` | sympy/sympy | ❌ | $0.024 | $0.060 | 167s | done | yes |
+| `sympy__sympy-16766` | sympy/sympy | ✅ | $0.045 | $0.060 | 156s | done | yes |
+| `sympy__sympy-16886` | sympy/sympy | ✅ | $0.013 | $0.060 | 97s | done | yes |
+| `sympy__sympy-20428` | sympy/sympy | ❌ | $0.050 | $0.060 | 285s | done | yes |
+| `sympy__sympy-22714` | sympy/sympy | ❌ | $0.062 | $0.060 | 262s | budget | no |
+
+## Development history
+
+How the final setup was reached. These trials used earlier prompts, so they are not part of the result above.
+
+### Five-task trial (3 Dec)
 
 **Date:** 3 December 2026  
 **Run ID:** `forge-local-20261203`  
@@ -24,7 +93,7 @@ no model API.
 This was only the five-task trial, not the full 50-task D4 benchmark. At that point, the 50-task run
 was paused while FORGE's benchmark prompt was improved and checked on a fresh small trial.
 
-## Patch review
+### Patch review
 
 - `django__django-11790` tried to set the username widget's `maxlength`, but both target tests
   still failed.
@@ -37,7 +106,7 @@ was paused while FORGE's benchmark prompt was improved and checked on a fresh sm
 The runner prompt now explicitly forbids test-setup changes and fake dependencies, and asks FORGE
 to run a focused test when possible.
 
-## One-task prompt check
+### One-task prompt check
 
 The first prompt revision was checked on `pytest-dev__pytest-10081`. Its patch resolved the issue:
 **1/1 resolved, 0 evaluator errors**. Generation cost was **$0.141** (about **$0.64** cumulative
@@ -48,7 +117,7 @@ modify tests. The prompt was strengthened to forbid adding any tests or reproduc
 second prompt check generated a source-only patch for `sympy__sympy-13877`; see below. Neither
 small check establishes the required 50-task benchmark result.
 
-## Second strict-prompt check (not locally graded)
+### Second strict-prompt check (not locally graded)
 
 The stricter prompt generated a patch for `sympy__sympy-13877` for **$0.020**, bringing the
 seven-prediction generation total to **about $0.66**. The patch changes only
@@ -71,32 +140,12 @@ additional generation spend to $3.00 for 50 tasks, or about $3.66 including thes
 respects the project's roughly $4 total-spend limit but may reduce solve quality; the final
 resolution rate must still be measured.
 
-## Final 50-task generation (grading incomplete)
+### Grading the final run (4–5 Dec)
 
-The clean final sample has **50 unique task IDs**, 50 result rows and 50 predictions. Four patches
-are empty. Recorded model-generation cost is **$2.16049** for this run, averaging **$0.043 per
-task**; earlier prompt trials are recorded separately above. The Windows cp1252 output failure was
-fixed by forcing UTF-8 in the FORGE subprocess, and the failed task was retried before generation
-completed. The recorded results and predictions are in `benchmarks/swebench/final/`.
-
-The predictions were evaluated with the official SWE-bench 4.1.0 local harness in WSL. Of the 46
-non-empty patches, 14 have completed grading: **10 resolved and 4 unresolved**. The first attempt
-reported evaluator errors for the other 32 tasks because Docker Hub image pulls failed. A retry
-with the same run ID was stopped after over an hour with only those 14 task reports available. The
-logs showed Docker registry DNS failures, although direct WSL HTTPS access and a small Docker image
-pull later succeeded.
-
-A subsequent retry was launched from the repository directory rather than the original WSL
-benchmark directory. Since the harness stores task logs under the relative path
-`logs/run_evaluation`, it wrote to a different folder and did not reuse the 14 existing reports.
-That retry stayed at 0/46 for about 29 minutes and created two empty task logs before it was
-stopped. The harness uses a `ThreadPoolExecutor`, so the lack of child worker processes was not
-evidence that worker threads failed to start.
-
-The retry has now been restarted from the original WSL benchmark directory. The resume check
-confirmed that it sees the 14 existing reports and will grade the remaining 32 non-empty patches.
-This run is in progress; the final resolution rate is not yet measured.
-
-The only completed task reports remain **10 resolved and 4 unresolved**. The 50-task resolution
-rate is therefore **not yet measured**. Do not treat the partial 10/14 result as the full-sample
-result or as evidence that the brief's 35% resolution target has been met.
+The 50 predictions were graded with the official SWE-bench 4.1.0 harness in WSL with Docker (the
+`sb-cli` cloud key endpoint returned HTTP 500). The first attempt graded 14 tasks; the other 32
+failed because WSL's internet connection dropped while Docker downloaded each task's test image
+("unexpected EOF", then DNS "Temporary failure in name resolution"). `~/forge-bench/finish_grading.sh`
+(in WSL) then downloaded each missing image with retries and re-ran the grader from the original
+folder, which reused the 14 finished reports. All 46 non-empty patches were graded with 0 evaluator
+errors. The grader's report is saved as `benchmarks/swebench/final/swebench-report.json`.

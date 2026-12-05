@@ -179,6 +179,9 @@ def write_predictions(model: str) -> None:
           f"--instance_ids {','.join(sorted(preds))}")
 
 
+HISTORY = "## Development history"
+
+
 def write_report(report_path: Path) -> None:
     """docs/benchmark-results.md from sb-cli's report JSON + our cost/time log."""
     rep = json.loads(report_path.read_text(encoding="utf-8"))
@@ -195,15 +198,20 @@ def write_report(report_path: Path) -> None:
     text = ["# FORGE: SWE-bench Verified sample (D4)", "",
             f"- Sample: {n} tasks from SWE-bench Verified, drawn with seed {SEED} "
             f"(`benchmarks/swebench/sample.txt`).",
-            f"- Model: `{next(iter(res.values()))['model'] if res else '?'}`; graded by SWE-bench's "
-            f"evaluator (`sb-cli`, report `{report_path.name}`).", "",
+            f"- Model: `{next(iter(res.values()))['model'] if res else '?'}`; graded by the official "
+            f"SWE-bench evaluator (report `{report_path.name}`).",
+            "- The task cap is checked after each model call, so one task can end slightly above it.", "",
             "| Metric | Result | Target |", "|---|---|---|",
             f"| Resolved | **{len(resolved & set(res))}/{n} = {rate:.1f}%** | ≥ 35% |",
             f"| Mean cost per task (list price) | **${mean:.3f}** | ≤ $0.60 |",
-            f"| Max cost of one task | ${max(costs, default=0):.3f} | below per-task cap |", "",
+            f"| Max cost of one task | ${max(costs, default=0):.3f} | cap "
+            f"${max((r.get('max_cost_usd', 0.50) for r in res.values()), default=0.50):.2f} per task |", "",
             "| Task | Repo | Resolved | Cost | Task cap | Time | Stop reason | Patch |",
             "|---|---|---|---|---|---|---|---|", *rows]
-    (ROOT / "docs" / "benchmark-results.md").write_text("\n".join(text) + "\n", encoding="utf-8")
+    path = ROOT / "docs" / "benchmark-results.md"
+    old = path.read_text(encoding="utf-8") if path.exists() else ""
+    history = old[old.index(HISTORY):] if HISTORY in old else ""  # hand-written notes survive a re-run
+    path.write_text("\n".join(text) + "\n" + ("\n" + history if history else ""), encoding="utf-8")
     print(f"resolved {rate:.1f}%, mean cost ${mean:.3f} -> docs/benchmark-results.md")
 
 

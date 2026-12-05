@@ -10,7 +10,7 @@ Read this before the viva. Each step ends with likely examiner questions and sho
 | 3 | Subagents, worktrees, context, memory, checkpoints (FR-06 → FR-10) | CP3 | ✅ Done |
 | 4 | Hooks, MCP, self-verify, headless/CI, model routing (FR-11 → FR-15) + security | CP4 | ✅ Done |
 | 5A | Quality gates (cassettes, chaos, perf, coverage, mutation) + FR-16/17 | Final | ✅ Done |
-| 5B | Real-model run, benchmarks (D4), technical report (D5), demo video (D6) | Final | ⏳ D4 grading |
+| 5B | Real-model run, benchmarks (D4), technical report (D5), demo video (D6) | Final | ⏳ D4 NDV readiness, then D5, D6 |
 
 ---
 
@@ -775,13 +775,21 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
   29 minutes, then was stopped. The harness uses a `ThreadPoolExecutor`; lack of child processes
   was not proof that workers failed to start. The grader has now been restarted from the original
   WSL directory, where the resume check found the 14 reports and confirmed that 32 tasks remain.
-  Final grading is in progress and the resolution rate is not yet measured.
+  (Grading finished on 5 Dec; result below.)
   One task initially hit a Windows cp1252 Unicode error; the child process now uses UTF-8, the task
   was retried, and the 50-task generation completed.
 - **SWE-bench grading, 5 Dec:** the 32 ungraded tasks failed because WSL lost its internet
   connection mid-download (Docker Hub "unexpected EOF", then "Temporary failure in name
   resolution"). `~/forge-bench/finish_grading.sh` (in WSL) now downloads each missing image with
   up to 8 retries, then reruns the grader from the original folder, so the 14 graded tasks are reused.
+- ✅ **D4 SWE-bench result: 31/50 resolved = 62%** (target ≥ 35%), mean cost **$0.043/task**
+  (target ≤ $0.60). All 46 non-empty patches graded, 0 evaluator errors; 4 tasks produced no patch.
+  `docs/benchmark-results.md` (table per task + development history),
+  `benchmarks/swebench/final/swebench-report.json` (the grader's own report).
+  - *Viva:* "Why is a $0.06 cap enough?" gpt-5-mini is cheap, and cached input costs 10%. Tasks
+    that hit the cap (stop reason `budget`) still often produced a correct patch.
+  - *Viva:* "Max cost $0.063 is above the $0.06 cap?" The cap is checked after each model call, so
+    the last call can go slightly over. It's a hard stop, not a prediction.
 
 ### 5B.3 D4: NDV-Bench readiness — `scripts/ndv_readiness.py`
 - **What the brief asks (§10):** 40 hidden tasks on 5 unseen repos (Python, TypeScript, Go, mixed):
@@ -804,7 +812,5 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
 - *Viva:* "Why not the real NDV-Bench?" It's hidden; the examiner runs it. This shows FORGE handles
   the same kinds of tasks unattended on repos it has never seen, in every listed language.
 
-- **Next:** Finish local grading and compare the measured resolution rate against the brief's
-  **≥35% of 50 tasks** target. Then complete NDV-Bench readiness, the D5 report (≤40 pages), and
-  the D6 ten-minute demo. The one-task prompt checks are useful development evidence, not a
-  substitute for the 50-task result.
+- **Next:** NDV readiness results (and the Go task once Go is installed), then the D5 report
+  (≤40 pages), the D6 ten-minute demo, and viva practice.
