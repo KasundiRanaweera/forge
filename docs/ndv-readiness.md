@@ -20,3 +20,18 @@ A rehearsal of NDV-Bench (brief §10): fresh repos FORGE has never seen, in Pyth
 | `ts-feature` | TypeScript | feature | ✅ pass | $0.006 | 52s | done |
 | `go-bugfix` | Go | bug fix | ✅ pass | $0.003 | 63s | done |
 | `mixed-bugfix` | Python + TypeScript | bug fix (2 languages) | ✅ pass | $0.006 | 57s | done |
+
+## Without permission to run tests
+
+The runs above give FORGE a `.forge/settings.json` that allows the test commands (`pytest`,
+`npm test`, `go test`). Hidden NDV-Bench repos won't have that file, and a headless run refuses any
+command it would normally ask about. So the 9 tasks were run again on 5 Dec 2026 with those allow
+rules removed: FORGE could edit files but not run any tests.
+
+8 of 9 were scored as passing ($0.077 in total). The Go task was scored as a failure, but FORGE's
+fix was correct: it had also added its own test named `TestMedianEven`, the same name as the hidden
+test, and Go refuses two functions with one name in a package. With the hidden test renamed
+(`TestHiddenMedianEven`, now the name in the script) the same folder passes `go test`. So FORGE
+solved all 9 without running tests, though running them is still better: it is how FORGE catches
+its own mistakes on harder tasks. `README.md` shows how to allow test commands for every repository
+through `~/.forge/settings.json`.

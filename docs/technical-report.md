@@ -553,6 +553,14 @@ smaller than NDV-Bench's, so this shows readiness (the formats, languages, task 
 unattended mode all work end to end), not a predicted NDV-Bench score. The rehearsal also found a
 real bug: the Windows output-encoding crash described in §3.6.
 
+These runs allowed the test commands in `.forge/settings.json`, which hidden NDV-Bench repositories
+won't have. A headless run refuses anything it would normally ask about, so the nine tasks were
+run again with no allow rules, meaning FORGE could edit files but run no tests. All nine fixes
+were still correct. One was scored as a failure because FORGE's own new Go test had the same name
+as the hidden test, and Go rejects duplicate names in one package. The hidden test now has a
+unique name, and a test checks this. The README shows how to allow test commands for every
+repository through `~/.forge/settings.json`.
+
 \newpage
 
 ## 8. Engineering quality (grading: 10)

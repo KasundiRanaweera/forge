@@ -883,4 +883,28 @@ uv run forge -p "say hello" --output-format text      # quick check, costs < $0.
   needs administrator rights, so that one attack can't be set up there. The attack itself is still
   run and is still contained.
 
+### 5B.7 Checking the limits against the brief
+Each limit from the report was checked against what the brief actually grades.
+- **Mutation score (the brief requires ≥ 60%).** 1,960 mutants had never been run. If an examiner
+  counted them all as failures, the score would drop to about 51%. They were run in WSL (Linux,
+  14 cores), which was much faster than expected. Result: see the "Quality" section below.
+- **NDV-Bench without our settings.** Both benchmark scripts gave FORGE a `.forge/settings.json`
+  that allows `pytest` / `npm test` / `go test`. Hidden NDV-Bench repos won't have it, and a
+  headless run refuses anything it would normally ask about. So the 9 rehearsal tasks were run again
+  with no allow rules. All 9 fixes were correct; one was *scored* as a failure because FORGE's own
+  Go test had the same name as our hidden test (Go forbids that). The hidden test was renamed to
+  `TestHiddenMedianEven`, and a test makes sure hidden Go tests always start with `TestHidden`.
+- **Running FORGE in another repo.** The README now has a section on it: `uv tool install`, API
+  keys, choosing the model, and a `~/.forge/settings.json` that allows test commands in every repo.
+- **Not needed by the brief, so left as they are:** the mypy errors (the brief grades coverage and
+  mutation, not type checking), a bigger SWE-bench run (the brief asks for a 50-task sample, which is
+  done) and the static price table.
+- **Kept as a known risk:** without Docker, commands run on the host. In headless mode anything
+  risky (`python script.py`, `node x.js`) is refused, and `curl` to an unknown host is denied.
+  Changing the default to a container two days before the deadline could break the benchmark runs,
+  so it stays as `--sandbox container`, an option.
+- *Viva:* "Why not allow test commands by default?" Because running tests runs repository code,
+  and a hijacked model could write a "test" that sends secrets away. FORGE asks first (or refuses,
+  when headless), and the user can allow test runners on purpose in their settings.
+
 - **Next:** record the video (Kasundi), then viva practice.

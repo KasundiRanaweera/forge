@@ -51,3 +51,26 @@ def test_run_task_scores_with_a_fake_forge(tmp_path, monkeypatch):
     assert row["passed"] and row["stop_reason"] == "done" and row["cost_usd"] == 0.01
     ndv.write_report([row])
     assert "**1/1 = 100%**" in (tmp_path / "docs" / "ndv-readiness.md").read_text(encoding="utf-8")
+
+
+def test_hidden_go_tests_cannot_clash_with_the_agents_own_tests():
+    """Go rejects two functions with one name in a package. An agent that adds its own
+    TestMedianEven must not fail the build of a correct fix (this happened once)."""
+    import re
+    for task in ndv.TASKS:
+        for name, text in task["hidden"].items():
+            if name.endswith("_test.go"):
+                for fn in re.findall(r"^func (Test\w+)", text, re.M):
+                    assert fn.startswith("TestHidden"), f"{task['id']}: {fn}"
+
+
+def test_regenerating_the_report_keeps_the_no_permission_section(tmp_path, monkeypatch):
+    monkeypatch.setattr(ndv, "ROOT", tmp_path)
+    (tmp_path / "docs").mkdir()
+    report = tmp_path / "docs" / "ndv-readiness.md"
+    report.write_text("old table\n" + ndv.NO_PERMISSION + "\n\nmeasured once\n", encoding="utf-8")
+    row = {"id": "py-bugfix", "lang": "Python", "kind": "bug fix", "model": "m", "passed": True,
+           "cost_usd": 0.01, "seconds": 5, "stop_reason": "done"}
+    ndv.write_report([row])
+    text = report.read_text(encoding="utf-8")
+    assert "old table" not in text and "1/1" in text and text.endswith("measured once\n")

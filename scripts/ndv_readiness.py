@@ -370,11 +370,13 @@ test("unknown code", () => assert.equal(applyDiscount(cart, "NOPE"), 999));
     {"id": "go-bugfix", "lang": "Go", "kind": "bug fix", "repo": GO_REPO,
      "goal": "Median returns the wrong value for an even number of items: "
              "Median([]float64{1, 2, 3, 4}) should be 2.5. Fix it.",
+     # A hidden Go test needs a name the agent won't pick: Go refuses two functions with the same
+     # name in one package, so an agent adding its own TestMedianEven would fail the build.
      "hidden": {"hidden_test.go": '''package stats
 
 import "testing"
 
-func TestMedianEven(t *testing.T) {
+func TestHiddenMedianEven(t *testing.T) {
 	if got := Median([]float64{4, 1, 3, 2}); got != 2.5 {
 		t.Fatalf("got %v", got)
 	}
@@ -479,6 +481,9 @@ def run_task(task: dict, model: str, max_cost: float, timeout_s: int) -> dict:
             "detail": detail, "workdir": str(root)}
 
 
+NO_PERMISSION = "\n## Without permission to run tests"
+
+
 def write_report(rows: list[dict]) -> None:
     n = len(rows)
     passed = sum(r["passed"] for r in rows)
@@ -498,7 +503,10 @@ def write_report(rows: list[dict]) -> None:
              "|---|---|---|---|---|---|---|",
              *[f"| `{r['id']}` | {r['lang']} | {r['kind']} | {'✅ pass' if r['passed'] else '❌ fail'} | "
                f"${r['cost_usd']:.3f} | {r['seconds']:.0f}s | {r['stop_reason']} |" for r in rows]]
-    (ROOT / "docs" / "ndv-readiness.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    report = ROOT / "docs" / "ndv-readiness.md"
+    # The no-permission rerun was a one-off measurement; keep its section when regenerating.
+    extra = report.read_text(encoding="utf-8").partition(NO_PERMISSION)[1:] if report.exists() else ("", "")
+    report.write_text("\n".join(lines) + "\n" + "".join(extra), encoding="utf-8")
     print(f"{passed}/{n} passed, mean ${cost / n if n else 0:.3f} -> docs/ndv-readiness.md")
 
 

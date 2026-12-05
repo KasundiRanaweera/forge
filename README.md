@@ -17,6 +17,35 @@ uv run forge --replay                         # replay the last session's transc
 uv run forge -p "/review src/app.py"          # custom slash command from .forge/commands/review.md
 ```
 
+## Running FORGE on another repository (for example NDV-Bench)
+
+Install it once as a command, then run it from inside any repository:
+
+```bash
+uv tool install /path/to/forge       # puts `forge` on your PATH
+cd /path/to/some/repo
+export OPENAI_API_KEY=...            # or ANTHROPIC_API_KEY / GROQ_API_KEY
+forge -p "fix the failing test" --output-format json --model openai:gpt-5-mini
+```
+
+The model can also be set with the `FORGE_MODEL` environment variable. Without either, FORGE uses
+`anthropic:claude-sonnet-4-5`.
+
+Headless runs can't ask for approval, so a command that would normally ask is refused. To let
+FORGE run the tests in every repository, put allow rules in your user settings,
+`~/.forge/settings.json`:
+
+```json
+{
+  "models": {"orchestrator": "openai:gpt-5-mini", "strong": "openai:gpt-5-mini"},
+  "permissions": {"allow": ["Bash(python -m pytest:*)", "Bash(pytest:*)", "Bash(npm test:*)",
+                            "Bash(node --test:*)", "Bash(go test:*)", "Bash(go build:*)", "Bash(go vet:*)"]}
+}
+```
+
+These rules let test code run on the host. On a machine with Docker, add `--sandbox container` to
+run every command in a container that can only reach allowlisted hosts.
+
 Extending FORGE: custom slash commands go in `.forge/commands/<name>.md` (`$ARGUMENTS`, `$1`...),
 skills in `.forge/skills/<name>/SKILL.md` (only the name and description are in the prompt; the
 body loads when the model calls the `Skill` tool). Traces are written to `.forge/traces/`.
