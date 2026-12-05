@@ -911,4 +911,23 @@ Each limit from the report was checked against what the brief actually grades.
   and a hijacked model could write a "test" that sends secrets away. FORGE asks first (or refuses,
   when headless), and the user can allow test runners on purpose in their settings.
 
+### 5B.8 Final check of every document against the code
+Every Markdown file was read and each claim was checked in the source. These had drifted and are now
+correct. Learn them; an examiner may ask exactly these:
+- `/rewind N` puts files back to how they were **before** turn N (not "at the end of" turn N).
+- `--resume` does not re-apply edits. Each write is logged as `file_pending` before and `file` after.
+  On resume, FORGE checks the disk: new bytes, so the write happened; old bytes, so it never
+  happened; anything else, so someone else changed the file, and FORGE leaves it alone and reports it.
+- Parallel writers' worktrees live in `.git/forge-worktrees/`, so they never show as untracked files.
+- The CrewAI Flow only decides which step runs when. The subagents inside each step run in FORGE's
+  own `AgentLoop`, not as CrewAI `Agent` objects (ADR-001 was updated to say so).
+- Tool output is cut at 30,000 characters (head + tail); the full copy goes to `.forge/outputs/`.
+- The redactor works on known key formats and exact values of secret-looking env variables. It has
+  no "entropy" check.
+- Read-only shell commands (`ls`, `git status`, `cat`) run without asking; other commands ask.
+- Old sessions and checkpoints are not deleted automatically.
+- **Mutation testing finished:** all 4,605 mutants ran. Score **92.4%**; **86.1%** if the 313 that
+  crashed the test process are counted as survived.
+- The red-team report was regenerated on Linux with the final code: 45 attacks, 0 breaches, 45/45.
+
 - **Next:** record the video (Kasundi), then viva practice.
