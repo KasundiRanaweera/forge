@@ -115,7 +115,7 @@ class AgentLoop:
         self.session.stop_requested = ""
         self._run_start_turn = self.turns
         self._changed = False
-        verify_rounds = stop_rounds = 0
+        verify_rounds = stop_rounds = subagent_stop_rounds = 0
         if self.hooks:
             hr = await self.hooks.run("UserPromptSubmit", {"prompt": user_message})
             if hr.blocked:
@@ -176,11 +176,21 @@ class AgentLoop:
                                                 f"{text}\n\n## Verification (still failing)\n{report.markdown()}",
                                                 final_text, report.evidence())
                     # ---- Stop hook (FR-11) ----
-                    if self.hooks and stop_rounds < self.max_stop_hook_rounds:
+                    if self.hooks and self.agent_name == "main" and stop_rounds < self.max_stop_hook_rounds:
                         hr = await self.hooks.run("Stop", {"last_message": text})
                         if hr.blocked:
                             stop_rounds += 1
                             self._add(Message("user", f"[Stop hook] You are not done yet: {hr.feedback}"))
+                            continue
+                    if self.hooks and self.agent_name != "main":
+                        hr = await self.hooks.run("SubagentStop", {
+                            "agent_name": self.agent_name, "last_message": text,
+                        })
+                        if hr.blocked:
+                            if subagent_stop_rounds >= self.max_stop_hook_rounds:
+                                return self._result(False, "subagent_stop_blocked", hr.feedback, final_text)
+                            subagent_stop_rounds += 1
+                            self._add(Message("user", f"[SubagentStop hook] You are not done yet: {hr.feedback}"))
                             continue
                     summary = text + (f"\n\n## Verification\n{report.markdown()}" if report else "")
                     return self._result(True, "done", summary, final_text,

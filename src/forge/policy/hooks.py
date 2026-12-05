@@ -9,7 +9,7 @@ Configured in any settings scope:
       "Stop":        [{"hooks": [{"type": "command", "command": "npm run lint"}]}]
     }
 
-Events (6):
+Events (7):
   SessionStart      a session begins or resumes            (cannot block)
   UserPromptSubmit  before the user's message is sent      exit 2 -> message rejected
   PreToolUse        before a tool runs (after permission)  exit 2 -> tool call blocked
@@ -17,6 +17,7 @@ Events (6):
   PreCompact        before context compaction              exit 2 -> compaction skipped
   Stop              the agent wants to finish              exit 2 -> it must keep working,
                                                                      with the hook's message
+  SubagentStop      a subagent wants to return its summary exit 2 -> feedback sent to the subagent
 
 Protocol: the hook gets one JSON object on stdin (event name, session id, cwd, tool name and
 input, ...). Exit 0 = OK (stdout is shown in the transcript); exit 2 = BLOCK, with stderr as
@@ -35,8 +36,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop")
-BLOCKING_EVENTS = {"UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop"}
+EVENTS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop",
+          "SubagentStop")
+BLOCKING_EVENTS = {"UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop", "SubagentStop"}
 BLOCK_EXIT = 2
 DEFAULT_TIMEOUT_S = 60
 

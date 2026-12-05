@@ -32,7 +32,8 @@ def group(*cmds, matcher=None, **extra):
 
 
 def test_constants():
-    assert EVENTS == ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop")
+    assert EVENTS == ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PreCompact", "Stop",
+                      "SubagentStop")
     assert BLOCKING_EVENTS == set(EVENTS) - {"SessionStart"}
     assert (BLOCK_EXIT, DEFAULT_TIMEOUT_S) == (2, 60)
 
@@ -84,6 +85,13 @@ async def test_first_blocking_hook_wins(tmp_path):
     assert (await h.run("PreToolUse", {})).feedback == "from stdout"
     h, _, _ = runner(cfg, {"pass": (0, "", ""), "block": (2, "", "  "), "never": (0, "", "")}, tmp_path)
     assert (await h.run("PreToolUse", {})).feedback == "blocked by hook: block"
+
+
+async def test_subagent_stop_exit_2_blocks(tmp_path):
+    h, _, seen = runner({"SubagentStop": [group("review")]}, {"review": (2, "", "add test evidence")}, tmp_path)
+    result = await h.run("SubagentStop", {"agent_name": "explorer"})
+    assert result.blocked and result.feedback == "add test evidence"
+    assert seen[0][1]["hook_event_name"] == "SubagentStop"
 
 
 async def test_exit_2_does_not_block_session_start(tmp_path):

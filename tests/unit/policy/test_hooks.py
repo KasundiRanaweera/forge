@@ -27,8 +27,9 @@ def script(ws, name, body):
     return f'"{PY}" {p.as_posix()}'
 
 
-def test_six_events_and_validation(ws):
-    assert len(EVENTS) == 6
+def test_required_and_optional_events_and_validation(ws):
+    required = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SubagentStop"}
+    assert set(EVENTS) == required | {"PreCompact"}
     with pytest.raises(ValueError):
         HookRunner({"OnSomething": []}, ws)
 

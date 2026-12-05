@@ -54,11 +54,11 @@ main runtime flows, and how each functional requirement maps to a layer.
 |---|---|---|---|---|
 | L1 Interface | `forge.interface` | `Frontend`, `ExitCode` | TUI rendering at ≥30 fps, headless stream-json, plan review UI, permission prompts, slash commands | FR-05, FR-14, FR-16 |
 | L2 Orchestrator | `forge.orchestrator` | `AgentLoop`, `SubagentScheduler` | model→tool→observation loop, limits, Esc interrupt, plan mode flow, subagents, merge of parallel writers, self-verification | FR-01, FR-05, FR-06, FR-07, FR-13 |
-| (support) LLM | `forge.llm` | `Provider`, `ModelRouter` | Anthropic + OpenAI adapters, per-role model choice, retry with jittered backoff, failover | FR-15 | planned |
+| (support) LLM | `forge.llm` | `Provider`, `ModelRouter` | Anthropic + OpenAI-compatible adapters, per-role model choice, retry with jittered backoff, failover | FR-15 | implemented |
 | L3 Tool Runtime | `forge.tools` | `Tool`, `ToolRegistry` | 15+ typed tools with JSON Schema, parallel dispatch of concurrency-safe tools, cancellation, structured errors, stale-write guard, MCP client/server | FR-02, FR-03, FR-12 |
-| L4 Policy Engine | `forge.policy` | `PolicyEngine`, `HookRunner` | 4 modes, allow/ask/deny rules across user/project/local scopes, shell AST checks, hook events, secret redaction | FR-04, FR-11 |
-| L5 Context Engine | `forge.context` | `TokenCounter`, `Compactor`, `PromptBuilder` | exact token counts, 80% auto-compaction, output truncation with retrievable full copy, prompt ordering for ≥60% cache hits | FR-08 | planned |
-| L6 Memory & Index | `forge.memory` | `ProjectMemory`, `CodeIndex` | FORGE.md hierarchy, `/remember`, tree-sitter symbol graph, embedding search, incremental updates | FR-09 | planned |
+| L4 Policy Engine | `forge.policy` | `PolicyEngine`, `HookRunner` | 4 modes, allow/ask/deny rules across user/project/local scopes, shell AST checks, seven hook events including `SubagentStop`, secret redaction | FR-04, FR-11 |
+| L5 Context Engine | `forge.context` | `TokenCounter`, `Compactor`, `PromptBuilder` | exact token counts, 80% auto-compaction, output truncation with retrievable full copy, prompt ordering for ≥60% cache hits | FR-08 | implemented |
+| L6 Memory & Index | `forge.memory` | `ProjectMemory`, `CodeIndex` | FORGE.md hierarchy, `/remember`, tree-sitter symbol graph, embedding search, incremental updates | FR-09 | implemented |
 | L7 Sandbox | `forge.sandbox` | `Sandbox`, `PersistentShell`, `WorktreeManager` | rootless container, persistent shell keeping cwd/env, background jobs, worktrees, network allowlist | FR-02, FR-07, NFR-Security |
 | L8 State & Telemetry | `forge.state` | `CheckpointStore`, `SessionStore`, `CostMeter` | per-change snapshots, `/rewind`, `--resume` after kill -9, OTel spans, JSONL transcript, `/cost`, dashboard | FR-10, FR-15, FR-17 |
 
@@ -153,7 +153,7 @@ end of turn N and truncates the conversation to the same point.
 | FR-08 Context | L5 | `context/engine.py`, `tools/runtime.py` (truncation), `llm/*_provider.py` (cache breakpoints) | ✅ Step 3 |
 | FR-09 Memory & index | L6 | `memory/{forgemd,code_index,embeddings}.py`, `tools/code_search.py` | ✅ Step 3 |
 | FR-10 Checkpoints | L8 | `state/{session_store,checkpoints,recorder}.py` | ✅ Step 3 |
-| FR-11 Hooks | L4 | `policy/hooks.py` (6 events), wired in `tools/runtime.py`, `orchestrator/loop.py`, `context/engine.py` | ✅ Step 4 |
+| FR-11 Hooks | L4 | `policy/hooks.py` (7 events, including required `SubagentStop`), wired in `tools/runtime.py`, `orchestrator/loop.py`, `context/engine.py` | ✅ Step 4 |
 | FR-12 MCP | L3, L1 | `tools/mcp_client.py` (stdio + HTTP), `interface/mcp_server.py` | ✅ Step 4 |
 | FR-13 Self-verify | L2 | `orchestrator/verify.py`, loop integration in `orchestrator/loop.py` | ✅ Step 4 |
 | FR-14 Headless/CI | L1 | `interface/headless.py`, `interface/gitops.py`, `action.yml`, `.github/workflows/` | ✅ Step 4 |

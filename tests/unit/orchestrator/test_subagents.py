@@ -1,5 +1,6 @@
 """FR-06 subagents (isolated, parallel, own tools) and FR-07 parallel writers in git worktrees."""
 import asyncio
+import json
 import shutil
 import subprocess
 import time
@@ -10,6 +11,7 @@ import pytest
 from forge.core.types import Limits, PermissionMode
 from forge.llm.fake import KeyedProvider, ScriptedProvider, Turn
 from forge.orchestrator.subagents import load_specs, parse_agent_file, split_tools
+from forge.policy.hooks import HookRunner
 
 REPO = Path(__file__).resolve().parents[3]
 REQUIRED = {"explorer", "architect", "implementer", "tester", "reviewer", "security-auditor"}
@@ -82,6 +84,41 @@ async def test_subagent_has_isolated_context_and_returns_only_summary(make_agent
     assert not any(m.content == "where is add?" for m in main.requests[1] if m.role == "tool")
     assert [e["agent"] for e in fe.of("tool_start") if e.get("agent")] == ["explorer"]
     assert fe.of("subagent_start") and fe.of("subagent_end")[0]["success"]
+
+
+async def test_subagent_stop_hook_feedback_is_sent_to_the_subagent(make_agent, ws, agents_in):
+    agents_in(ws)
+    main = ScriptedProvider([
+        Turn("", [("Task", {"subagent_type": "explorer", "prompt": "SUBAGENT-STOP"})]),
+        Turn("subagent finished"),
+    ])
+    sub = ScriptedProvider([Turn("initial report"), Turn("report with test evidence")])
+
+    def provider_for(name, model_spec):
+        return (main, "claude-sonnet-4-5") if name in ("main", "summariser") else (sub, model_spec)
+
+    agent, _ = make_agent(provider_for=provider_for)
+    calls = []
+
+    hook_group = [{"hooks": [{"type": "command", "command": "subagent-check"}]}]
+    hooks = HookRunner({"Stop": hook_group, "SubagentStop": hook_group}, ws)
+
+    async def fake_exec(command, data, limit):
+        calls.append(json.loads(data))
+        if len(calls) == 1:
+            return 2, "", "include test evidence"
+        return 0, "", ""
+
+    hooks._exec = fake_exec
+    agent.env.hooks = hooks
+    agent.loop.hooks = hooks
+    await agent.loop.run("Ask the explorer for a report")
+
+    tool_result = next(m.tool_result for m in agent.loop.history if m.role == "tool")
+    assert tool_result.ok and "report with test evidence" in tool_result.content
+    assert calls[0]["agent_name"] == "explorer" and calls[0]["last_message"] == "initial report"
+    assert any("include test evidence" in m.content for m in sub.requests[1] if m.role == "user")
+    assert [payload["hook_event_name"] for payload in calls] == ["SubagentStop", "SubagentStop", "Stop"]
 
 
 async def test_read_only_subagent_cannot_edit(make_agent, ws, agents_in):
