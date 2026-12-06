@@ -3,7 +3,11 @@
 An autonomous, multi-agent software engineering CLI. Run it inside a repo, give it a goal, and
 it explores, plans, edits, runs commands, verifies its work and reports back with evidence.
 
+**Repository:** https://github.com/KasundiRanaweera/forge (private; access on request)
+
 ```bash
+git clone https://github.com/KasundiRanaweera/forge.git
+cd forge
 uv sync
 uv run forge "add input validation to the signup endpoint and keep tests green"
 uv run forge -p "fix the failing test in tests/test_auth.py" --output-format stream-json
