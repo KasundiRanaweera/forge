@@ -87,7 +87,7 @@ re-record everything.
 forge --permission-mode plan "Add a method Inventory.restock(threshold, amount) that adds amount to every item whose stock is below threshold, with a test"
 ```
 
-When the plan appears, type **y** to approve it. Let it run. At the end, type `/todos`, then
+When the plan appears, FORGE asks `[a]pprove / [e]dit / [r]eject`. Type **a** to approve it. Let it run. At the end, type `/todos`, then
 `/exit`.
 
 **SAY (while it runs):**
@@ -214,7 +214,12 @@ The first prints `0`. The second prints `3`.
 > another program can read. The exit code tells a CI job what happened: 0 is success. ... Every run
 > has a hard budget. Here I set a tiny budget of 0.05 cents. FORGE stops as soon as it's reached
 > and exits with code 3, 'budget exceeded'. It never silently overspends. Other codes: 4 means a
-> permission was denied, 5 means the model provider failed, 130 means I pressed Ctrl+C."
+> permission was denied, 5 means the model provider failed, 130 means I pressed Ctrl+C. ...
+> The same headless mode is wrapped as a GitHub Action that reviews pull requests in read-only
+> plan mode. In headless mode nobody can approve a plan, so FORGE never approves one by itself:
+> text hidden in a pull request can't talk the review into editing files."
+
+(Optional, if there's time: show `action.yml` for a few seconds while saying the last part.)
 
 ---
 
@@ -249,7 +254,7 @@ then `/exit`.
 > Python, TypeScript, Go and a mixed repo: bug fixes, features, a refactor, writing tests and a
 > migration. All **nine passed**, checked by hidden tests that are copied in only after FORGE
 > finishes. ... Prompt caching works: **84.7%** of input tokens came from the cache, which cuts cost.
-> ... Engineering quality: **786 tests**, about **93% coverage**, a **92% mutation score**, and CI
+> ... Engineering quality: **788 tests**, about **93% coverage**, a **92% mutation score**, and CI
 > is green on Ubuntu, macOS and Windows."
 
 ---
@@ -257,8 +262,9 @@ then `/exit`.
 ## 9. Wrap-up (9:30–10:00)
 
 **SAY:**
-> "What's not perfect yet: mypy still reports some type errors, some mutants haven't been run, and
-> sandboxing on Windows is more conservative than on Linux. All of this is in the technical report.
+> "What's not perfect yet: mypy still reports some type errors, the benchmarks are samples rather
+> than the full sets, and the container sandbox needs Docker or Podman: without it, commands run on
+> the host, guarded by the permission engine. All of this is in the technical report.
 > To sum up, FORGE is my own agent loop with real safety, recovery and cost control, and it works on
 > real benchmarks. Thank you."
 
