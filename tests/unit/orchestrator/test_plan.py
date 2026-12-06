@@ -21,6 +21,13 @@ def test_plan_to_todos_uses_last_numbered_list():
     assert plan_to_todos("no list")[0]["content"] == "Carry out the approved plan"
 
 
+def test_plan_to_todos_keeps_snake_case_names():
+    """Underscores inside names are not Markdown emphasis: test_store.py must not become teststore.py."""
+    text = "1. Edit tests/test_store.py: add test_restock\n2. Run `__init__.py` checks, _quickly_\n"
+    assert [t["content"] for t in plan_to_todos(text)] == [
+        "Edit tests/test_store.py: add test_restock", "Run __init__.py checks, quickly"]
+
+
 async def test_no_change_before_approval_then_todos(make_agent, ws):
     fe = RecordingFrontend(plan_reply=("approve", ""))
     edit = ("Edit", {"file_path": "src/app.py", "old_string": "def add", "new_string": "def plus"})

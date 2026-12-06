@@ -254,7 +254,7 @@ then `/exit`.
 > Python, TypeScript, Go and a mixed repo: bug fixes, features, a refactor, writing tests and a
 > migration. All **nine passed**, checked by hidden tests that are copied in only after FORGE
 > finishes. ... Prompt caching works: **84.7%** of input tokens came from the cache, which cuts cost.
-> ... Engineering quality: **789 tests**, about **93% coverage**, a **92% mutation score**, and CI
+> ... Engineering quality: **790 tests**, about **93% coverage**, a **92% mutation score**, and CI
 > is green on Ubuntu, macOS and Windows."
 
 ---

@@ -43,7 +43,11 @@ def plan_to_todos(plan: str) -> list[dict[str, str]]:
 
 
 def _clean(text: str) -> str:
-    return re.sub(r"[*_`]{1,2}", "", text).strip()
+    """Drop Markdown emphasis, but keep code spans and snake_case names (test_store.py) intact."""
+    parts = re.split(r"`([^`]*)`", text)  # odd indexes are code spans: kept as written
+    for i in range(0, len(parts), 2):
+        parts[i] = re.sub(r"\*{1,2}|(?<!\w)_{1,2}(?=\w)|(?<=\w)_{1,2}(?!\w)", "", parts[i])
+    return "".join(parts).strip()
 
 
 class PlanController:

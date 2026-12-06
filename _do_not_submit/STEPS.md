@@ -998,7 +998,12 @@ That found two problems:
 - *Fix:* `_input` in `interface/tui.py` escapes the prompt text first (`rich.markup.escape`). All
   three prompts go through `_input`, so one line fixes all of them. New test
   `test_prompts_show_the_letters_to_type` checks the real printed text; it fails without the fix.
-  789 tests now.
+- **Second bug, same day: underscores vanished from the to-do list.** A plan step
+  "Edit tests/test_store.py" became "Edit tests/teststore.py". `plan_to_todos` removed every `*`,
+  `_` and backtick to strip Markdown bold/italic, which also broke snake_case names.
+  - *Fix:* `_clean` in `orchestrator/plan.py` keeps code spans as written and only removes `_` at the
+    edge of a word (real emphasis like `_this_`), never inside one. Test:
+    `test_plan_to_todos_keeps_snake_case_names`. **790 tests** now.
 - **Also fixed:** the layer diagram in `docs/architecture.md` had a few rows one or two characters
   wider than the rest, so the right edge was ragged. Every row is now 74 characters.
 - *Viva:* "How did you find it?" By watching the real screen output while recording the demo. A unit
