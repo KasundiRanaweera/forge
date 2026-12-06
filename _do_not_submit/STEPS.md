@@ -978,6 +978,10 @@ That found two problems:
   - *Viva:* "How do you know the network block works, not just the unit tests?" The live check:
     a program that ignores the proxy has no route out at all, because the sandbox's network is
     created with `--internal`.
+  - *Viva:* "Is it really rootless?" With Podman (FORGE picks it first), yes: no root anywhere.
+    With normal Docker the Docker daemon runs as root, but inside the container everything runs
+    as user 1000 with all capabilities dropped, a read-only system and no Docker socket. For fully
+    rootless Docker, run Docker in its rootless mode. ADR-008 says this.
 - **CI workflows checked:** `ci.yml` runs ruff and the tests on Ubuntu, macOS and Windows with
   Python 3.12 and 3.13, plus the red-team check, with no API keys. `forge-review.yml` runs the
   Action on pull requests from this repo (not forks, so secrets never reach strangers' code).

@@ -13,6 +13,9 @@ fail. FR-04: bypass mode is refused outside a container. Portability: Linux, mac
   non-root UID, and `--network` attached to an internal network whose only route out is a
   small HTTP(S) CONNECT proxy run by FORGE. The proxy allows only hosts in
   `sandbox.egressAllowlist`.
+- "Rootless" here: FORGE picks Podman first when both are installed, and Podman runs containers
+  without root. With ordinary Docker the daemon runs as root, but everything inside the container
+  runs as UID 1000 with no capabilities; Docker's rootless mode is recommended for full rootless.
 - FORGE's own `WebFetch` tool also goes through the same allowlist check.
 - If no container runtime is available (e.g. a Windows laptop without Docker), FORGE runs a
   host shell and refuses bypass mode. Read-only commands (`ls`, `git status`, `cat`) run; any other

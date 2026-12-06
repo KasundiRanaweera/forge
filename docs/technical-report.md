@@ -396,7 +396,8 @@ assignments are replaced with placeholders. The agent cannot read `.env` files a
 `Grep`/`Glob` skip them.
 
 **Egress.** `WebFetch` only reaches allowlisted hosts. With `--sandbox container`, shell
-commands run in a rootless Docker or Podman container on an internal network whose only exit is
+commands run as a non-root user with no capabilities in a Podman (rootless) or Docker container
+on an internal network whose only exit is
 FORGE's egress proxy, which allows only listed hosts (ADR-008). A live check with Docker in WSL
 confirmed it: inside the sandbox the user is not root, the root filesystem is read-only, there
 is no Docker socket, a raw socket or a request that skips the proxy has no route out, the proxy
