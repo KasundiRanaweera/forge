@@ -31,7 +31,9 @@ forge -p "fix the failing test" --output-format json --model openai:gpt-5-mini
 The model can also be set with the `FORGE_MODEL` environment variable. Without either, FORGE uses
 `anthropic:claude-sonnet-4-5`.
 
-Headless runs can't ask for approval, so a command that would normally ask is refused. To let
+Headless runs can't ask for approval, so a command that would normally ask is refused. For the
+same reason a headless run in `--permission-mode plan` stays read-only and gives its answer
+instead of a plan; add `--approve-plan` to let it plan and then make changes. To let
 FORGE run the tests in every repository, put allow rules in your user settings,
 `~/.forge/settings.json`:
 

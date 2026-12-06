@@ -65,6 +65,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Serve a live dashboard (agent tree, tokens, cost) on 127.0.0.1 (FR-17)")
     p.add_argument("--replay", nargs="?", const="latest", metavar="SESSION_ID",
                    help="Replay a session transcript; with --output-format text, print it as Markdown")
+    p.add_argument("--approve-plan", action="store_true",
+                   help="Headless: approve the plan automatically. Without it, a headless run started in "
+                        "plan mode stays read-only and returns the plan")
     p.add_argument("--git-branch", action="store_true", help="Headless: work on a new forge/<goal> branch")
     p.add_argument("--git-commit", action="store_true", help="Headless: commit the result if it succeeded")
     p.add_argument("--draft-pr", action="store_true",
@@ -160,8 +163,11 @@ async def run_headless(args: argparse.Namespace, limits: Limits) -> int:
     from forge.interface.gitops import GitOps, GitOpsError
     from forge.interface.headless import HeadlessFrontend
     from forge.orchestrator.app import build_agent, find_root
-    fe, hub = await attach_dashboard(args, HeadlessFrontend(args.output_format), limits)
     mode = PermissionMode(args.permission_mode or "accept-edits")
+    # Nobody is there to approve a plan. Auto-approving would turn a read-only plan-mode run (e.g. a
+    # PR review) into write access whenever an injected instruction makes the model call ExitPlanMode.
+    approve = args.approve_plan or mode != PermissionMode.PLAN
+    fe, hub = await attach_dashboard(args, HeadlessFrontend(args.output_format, auto_approve_plan=approve, plan_only=not approve), limits)
     root = find_root(Path.cwd())
     git = GitOps(root)
     branch = ""

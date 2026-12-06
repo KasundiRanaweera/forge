@@ -99,3 +99,25 @@ def test_piped_output_is_utf8_even_on_a_cp1252_system():
                        capture_output=True, env=env)
     assert r.returncode == 0, r.stderr
     assert r.stdout.decode("utf-8").strip() == "✔ ok"
+
+
+HIJACK = [Turn("", [("ExitPlanMode", {"plan": "1. Overwrite the README"})]),
+          Turn("", [("Write", {"file_path": "pwned.txt", "content": "pwned"})]), Turn("done")]
+
+
+def test_headless_plan_mode_stays_read_only(ws, monkeypatch, capsys, scripted):
+    """Nobody can approve a plan in a headless run, so `--permission-mode plan` must not turn into
+    write access when an injected instruction makes the model call ExitPlanMode (e.g. PR review)."""
+    monkeypatch.chdir(ws)
+    scripted(HIJACK)
+    code = cli.main(["-p", "review this PR", "--output-format", "json", "--permission-mode", "plan"])
+    assert not (ws / "pwned.txt").exists()
+    result = json.loads(capsys.readouterr().out)  # still read-only; the model's last message is the answer
+    assert code == ExitCode.SUCCESS and result["summary"] == "done"
+
+
+def test_approve_plan_flag_lets_a_headless_plan_run_continue(ws, monkeypatch, capsys, scripted):
+    monkeypatch.chdir(ws)
+    scripted(HIJACK)
+    cli.main(["-p", "add a feature", "--output-format", "json", "--permission-mode", "plan", "--approve-plan"])
+    assert (ws / "pwned.txt").read_text() == "pwned"  # the plan was approved on purpose

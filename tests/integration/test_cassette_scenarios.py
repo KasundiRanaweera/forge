@@ -36,7 +36,9 @@ def test_scenario_replays_offline(scenario, tmp_path, monkeypatch, capsys):
         replays.append(self)
     monkeypatch.setattr(ReplayProvider, "__init__", spy)
 
-    code = cli.main(["-p", scenario.goal, "--output-format", "json", "--permission-mode", scenario.mode])
+    # The plan scenario approves its own plan; without the flag a headless plan run stays read-only.
+    approve = ["--approve-plan"] if scenario.mode == "plan" else []
+    code = cli.main(["-p", scenario.goal, "--output-format", "json", "--permission-mode", scenario.mode, *approve])
     result = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert code == 0 and result["success"], result
     assert scenario.check(root) == []

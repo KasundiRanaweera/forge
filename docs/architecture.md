@@ -91,7 +91,8 @@ Unfinished tool calls get a synthetic `interrupted` result so history stays vali
 `PermissionMode.PLAN` lets only `read_only` tools through. The Explorer and Architect
 subagents produce a Markdown plan. L1 shows it and returns approve / edit / reject. On approve
 the plan's numbered list becomes `TodoWrite` items that L1 renders live, and the mode switches
-to the user's chosen write mode.
+to the user's chosen write mode. In headless mode nobody can approve, so a run started in plan
+mode stays read-only (`ExitPlanMode` returns `NO_APPROVER`) unless `--approve-plan` is given.
 
 ### 4.3 Multi-agent flow (FR-06, FR-07)
 

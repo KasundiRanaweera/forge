@@ -61,6 +61,10 @@ class PlanController:
                 "NOT_IN_PLAN_MODE", "ExitPlanMode is only used in plan mode.",
                 "Carry on with the work; use TodoWrite to track steps."))
         decision, text = await self.review(plan)
+        if decision == "keep":  # headless read-only run: no one can approve, so stay in plan mode
+            return ToolResult(call_id, False, error=ToolError(
+                "NO_APPROVER", "Nobody can approve a plan in this headless read-only run.",
+                "Do the task now with read-only tools and give your full answer as your final message."))
         if decision in ("approve", "edit"):
             final = text if decision == "edit" and text.strip() else plan
             self.approved_plan = final

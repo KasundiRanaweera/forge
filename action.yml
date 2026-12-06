@@ -41,7 +41,9 @@ runs:
     - uses: astral-sh/setup-uv@v6
     - name: Install FORGE
       shell: bash
-      run: uv tool install "git+https://github.com/${{ github.action_repository || 'KasundiRanaweera/forge' }}@${{ github.action_ref || 'main' }}"
+      # Install from the action's own files (already on the runner): works for a private repository
+      # and always matches the action's version.
+      run: uv tool install "${{ github.action_path }}"
     - name: Review
       id: review
       shell: bash
@@ -52,9 +54,11 @@ runs:
       run: |
         set +e
         git fetch --no-tags origin "$BASE_REF" --depth=200
-        forge -p "Review the changes in this pull request: run 'git diff origin/$BASE_REF...HEAD'. \
-        Report bugs, missing tests, security problems and risky changes, most severe first, with \
-        file:line references and concrete fixes. Say LGTM if there is nothing that should block merging." \
+        forge -p "Review the changes in this pull request now: run 'git diff origin/$BASE_REF...HEAD' \
+        (already fetched) and read the changed files. Do not plan future work and do not call \
+        ExitPlanMode: your final message is the review itself. Report bugs, missing tests, security \
+        problems and risky changes, most severe first, with file:line references and concrete fixes. \
+        Say LGTM if there is nothing that should block merging." \
           --permission-mode plan --output-format json --model "${{ inputs.model }}" \
           --max-cost "${{ inputs.max-cost }}" > forge-review.json
         code=$?

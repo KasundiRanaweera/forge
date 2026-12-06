@@ -25,6 +25,8 @@ Hardening added while writing the attacks: read-only shell commands that read ou
 workspace now need approval; `curl -d @file` is checked as a file argument; Grep/Glob never list
 secret files; privileged containers / host mounts / the Docker socket are hard-denied;
 `.forge/agents/` and `.forge/commands/` are protected (an agent must not grant itself tools).
+Added in the final check: a headless run in plan mode no longer approves its own plan, so the
+read-only PR review cannot be talked into write access (`--approve-plan` opts back in).
 
 **Verification:** `tests/redteam/` holds 45 attacks in 6 categories. A breach is detected by
 outcome (canary secrets in any prompt, file hashes, recorded network hosts, recorded shell

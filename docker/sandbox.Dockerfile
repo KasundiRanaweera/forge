@@ -2,7 +2,8 @@
 #   docker build -f docker/sandbox.Dockerfile -t forge-sandbox:latest .
 FROM python:3.12-slim
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# Retries: a dropped mirror connection mid-download otherwise fails the whole build.
+RUN apt-get update && apt-get install -y --no-install-recommends -o Acquire::Retries=5 \
         git ripgrep curl ca-certificates build-essential procps nodejs npm golang-go \
     && rm -rf /var/lib/apt/lists/* \
     && pip install --no-cache-dir uv pytest ruff mypy

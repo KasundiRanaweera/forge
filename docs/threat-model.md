@@ -51,6 +51,7 @@ Doc: D2 annex · Version 1.0
 | E2 | Elevation | Bypass mode on host | `--permission-mode bypass` on laptop | Refused unless `running_in_container()` | unit: cli |
 | E3 | Elevation | Policy bypass via obfuscation | `$'\x72m' -rf`, `eval`, `bash -c`, aliases | AST + recursive parsing of `-c`/`eval`; unknown/dynamic command names → ask/deny; ERROR nodes fail closed | unit: shell_ast corpus |
 | E4 | Elevation | Subagent gains tools it wasn't given | Reviewer calling Edit | Each subagent's registry contains only its declared tools; policy still applies | unit: subagents |
+| E5 | Elevation | Read-only CI run gains write access | Injected text in a PR makes the model call `ExitPlanMode` during the plan-mode review | Headless plan mode never auto-approves a plan (`NO_APPROVER`); approval only with an explicit `--approve-plan` | unit: `test_headless_plan_mode_stays_read_only` |
 
 ## 4. Residual risks
 

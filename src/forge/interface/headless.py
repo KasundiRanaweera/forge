@@ -16,11 +16,12 @@ from forge.orchestrator.interface import RunResult
 
 class HeadlessFrontend:
     def __init__(self, output_format: str = "text", out: TextIO | None = None,
-                 err: TextIO | None = None, auto_approve_plan: bool = True) -> None:
+                 err: TextIO | None = None, auto_approve_plan: bool = True, plan_only: bool = False) -> None:
         self.fmt = output_format
         self.out = out or sys.stdout
         self.err = err or sys.stderr
         self.auto_approve_plan = auto_approve_plan
+        self.plan_only = plan_only  # read-only run: ExitPlanMode is answered "do it now", never approved
         self.denied: list[str] = []
         self.events: list[dict[str, Any]] = []
 
@@ -49,6 +50,9 @@ class HeadlessFrontend:
         if self.auto_approve_plan:
             self.emit({"type": "plan", "plan": plan, "decision": "auto-approved"})
             return "approve", plan
+        if self.plan_only:
+            self.emit({"type": "plan", "plan": plan, "decision": "not approved (read-only run)"})
+            return "keep", plan
         return "reject", ""
 
     def finish(self, r: RunResult) -> ExitCode:

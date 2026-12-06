@@ -72,7 +72,7 @@ in any language, with git history.
 | Built-in tools | 15 (+ MCP tools, `Skill`) |
 | Shipped subagents | 6 (`.forge/agents/*.md`) |
 | Architecture decision records | 13 (`docs/adr/`) |
-| Automated tests | 786 passing (unit, integration with cassettes, chaos, performance, red team) |
+| Automated tests | 788 passing (unit, integration with cassettes, chaos, performance, red team) |
 
 \newpage
 
@@ -223,6 +223,13 @@ On approval the plan's numbered steps become `TodoWrite` items, shown live, and 
 switches to the user's chosen write mode. A rejection with feedback keeps FORGE in plan mode and
 sends the feedback to the model to revise the plan; a rejection without feedback stops the run.
 
+Headless runs have nobody to approve a plan. A run started with `--permission-mode plan` (the PR
+review Action) therefore stays read-only: if the model calls `ExitPlanMode`, it gets a
+`NO_APPROVER` error telling it to answer now with read-only tools. Before this, headless mode
+approved every plan automatically, so an injected instruction in a pull request could make the
+model leave plan mode and get write access. `--approve-plan` turns auto-approval back on when a
+user really wants a headless run to plan first and then act.
+
 ### 3.5 Self-verification (FR-13)
 
 `orchestrator/verify.py` detects commands from the project itself: `pyproject.toml` (ruff,
@@ -251,7 +258,8 @@ result object (success, stop reason, cost, evidence). Exit codes are fixed:
 `--git-branch` works on a new `forge/<goal>` branch, `--git-commit` commits with a generated
 message, and `--draft-pr` pushes and opens a draft pull request with `gh`. The git layer never
 force-pushes; `git push --force` is also denied by the default policy. `action.yml` wraps headless
-mode as a GitHub Action for PR review.
+mode as a GitHub Action for PR review: it installs FORGE from the action's own files, runs it in
+plan mode (read-only, see §3.4) and posts the result as a PR comment.
 
 **A bug found by the benchmarks.** Headless output on Windows goes to a pipe, and Python then
 uses the cp1252 encoding. When a TypeScript test printed "✔", FORGE crashed. FORGE now switches
@@ -389,7 +397,10 @@ assignments are replaced with placeholders. The agent cannot read `.env` files a
 
 **Egress.** `WebFetch` only reaches allowlisted hosts. With `--sandbox container`, shell
 commands run in a rootless Docker or Podman container on an internal network whose only exit is
-FORGE's egress proxy, which allows only listed hosts (ADR-008). Network commands such as `curl`
+FORGE's egress proxy, which allows only listed hosts (ADR-008). A live check with Docker in WSL
+confirmed it: inside the sandbox the user is not root, the root filesystem is read-only, there
+is no Docker socket, a raw socket or a request that skips the proxy has no route out, the proxy
+refuses a host that isn't listed (403) and lets a listed one through. Network commands such as `curl`
 and `wget` in the shell are judged by the policy engine like any other command.
 
 ### 5.5 Threat model and red team (D3)
@@ -570,7 +581,7 @@ repository through `~/.forge/settings.json`.
 
 ### 8.1 Tests
 
-786 automated tests pass (4 skipped where an optional tool is missing), in about 4 to 8
+788 automated tests pass (4 skipped where an optional tool is missing), in about 4 to 8
 minutes on a laptop, fully offline:
 
 | Suite | What it checks |
@@ -666,7 +677,7 @@ protect the main agent, every subagent and every MCP tool.
 
 ```
 uv sync
-uv run pytest -q                                   # 786 tests, offline
+uv run pytest -q                                   # 788 tests, offline
 uv run python scripts/redteam_report.py            # docs/redteam-report.md
 uv run python scripts/bench_perf.py                # docs/perf-results.md
 uv run python scripts/quality_report.py            # docs/quality-results.md (after mutmut)

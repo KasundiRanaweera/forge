@@ -41,6 +41,8 @@ def record(scenario, model: str | None, synthetic: bool) -> tuple[bool, str]:  #
     env = {"FORGE_CASSETTE": str(tmp_cassette), "FORGE_CASSETTE_MODE": "record"}
     argv = ["-p", scenario.goal, "--output-format", "json", "--permission-mode", scenario.mode,
             "--max-cost", "1.00"] + (["--model", model] if model else [])
+    if scenario.mode == "plan":  # a headless plan run stays read-only unless told to approve its plan
+        argv.append("--approve-plan")
     patches = [mock.patch.dict(os.environ, env)]
     if synthetic:
         scripted = ScriptedProvider(scenario.synthetic())
