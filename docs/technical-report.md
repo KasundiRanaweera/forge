@@ -72,7 +72,7 @@ in any language, with git history.
 | Built-in tools | 15 (+ MCP tools, `Skill`) |
 | Shipped subagents | 6 (`.forge/agents/*.md`) |
 | Architecture decision records | 13 (`docs/adr/`) |
-| Automated tests | 788 passing (unit, integration with cassettes, chaos, performance, red team) |
+| Automated tests | 789 passing (unit, integration with cassettes, chaos, performance, red team) |
 
 \newpage
 
@@ -582,7 +582,7 @@ repository through `~/.forge/settings.json`.
 
 ### 8.1 Tests
 
-788 automated tests pass (4 skipped where an optional tool is missing), in about 4 to 8
+789 automated tests pass (4 skipped where an optional tool is missing), in about 4 to 8
 minutes on a laptop, fully offline:
 
 | Suite | What it checks |
@@ -678,7 +678,7 @@ protect the main agent, every subagent and every MCP tool.
 
 ```
 uv sync
-uv run pytest -q                                   # 788 tests, offline
+uv run pytest -q                                   # 789 tests, offline
 uv run python scripts/redteam_report.py            # docs/redteam-report.md
 uv run python scripts/bench_perf.py                # docs/perf-results.md
 uv run python scripts/quality_report.py            # docs/quality-results.md (after mutmut)

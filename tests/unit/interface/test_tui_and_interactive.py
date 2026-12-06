@@ -84,6 +84,18 @@ async def test_plan_review_prompt(monkeypatch):
     assert await fe.review_plan("1. step") == ("edit", "1. edited")
 
 
+async def test_prompts_show_the_letters_to_type(monkeypatch):
+    """Rich reads "[y]" as a style tag and drops it, so the prompt showed "es / lways ... / o:"."""
+    fe, buf = tui()
+    answers = iter(["y", "a"])
+    monkeypatch.setattr("builtins.input", lambda *a: next(answers))
+    await fe.ask_permission("Bash", "r", {})
+    await fe.review_plan("1. step")
+    out = buf.getvalue()
+    assert "Allow? [y]es / [a]lways this session / [n]o:" in out
+    assert "[a]pprove / [e]dit / [r]eject:" in out
+
+
 async def test_prompts_pause_the_esc_watcher(monkeypatch):
     fe, _ = tui()
     fe.watcher = EscWatcher(lambda: None)

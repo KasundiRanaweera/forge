@@ -95,6 +95,7 @@ class TuiFrontend:
 
     # ---- questions -------------------------------------------------------------------------
     async def _input(self, prompt: str) -> str:
+        prompt = escape(prompt)  # Rich reads "[y]" in "[y]es" as a style tag and would hide the letter
         if self.watcher:
             with self.watcher.paused():
                 return await asyncio.to_thread(self.console.input, prompt)

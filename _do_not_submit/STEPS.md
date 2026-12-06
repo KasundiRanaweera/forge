@@ -988,4 +988,20 @@ That found two problems:
 - *Viva:* "Why an error instead of just ending the run?" Ending it gave "plan rejected", exit 4, and
   no review. The error tells the model what to do instead, so the review still gets written.
 
+### 5B.10 Bug found while making the demo video (6 Dec)
+- **The prompts hid the letters you type.** The permission question showed
+  `Allow? es / lways this session / o:` and the plan question showed `pprove / dit / eject:`.
+  The TUI prints prompts with Rich, and Rich reads `[y]`, `[a]`, `[n]` as *style tags* (like
+  `[bold]`) and drops them.
+- *Why the tests missed it:* they replaced `console.input` with a stub, so nobody checked what was
+  actually printed.
+- *Fix:* `_input` in `interface/tui.py` escapes the prompt text first (`rich.markup.escape`). All
+  three prompts go through `_input`, so one line fixes all of them. New test
+  `test_prompts_show_the_letters_to_type` checks the real printed text; it fails without the fix.
+  789 tests now.
+- **Also fixed:** the layer diagram in `docs/architecture.md` had a few rows one or two characters
+  wider than the rest, so the right edge was ragged. Every row is now 74 characters.
+- *Viva:* "How did you find it?" By watching the real screen output while recording the demo. A unit
+  test that mocks the output function can't see a display bug.
+
 - **Next:** record the video (Kasundi), then viva practice.

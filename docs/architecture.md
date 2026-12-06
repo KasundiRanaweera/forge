@@ -32,21 +32,21 @@ main runtime flows, and how each functional requirement maps to a layer.
 
 ```
  ┌───────────────────────────────────────────────────────────────────────┐
- │ L1 Interface        TUI REPL · headless -p · JSON-RPC (IDE)            │
+ │ L1 Interface        TUI REPL · headless -p · JSON-RPC (IDE)           │
  ├───────────────────────────────────────────────────────────────────────┤
- │ L2 Orchestrator     Agent loop · planner · subagent scheduler (CrewAI) │
- │                     └─ llm/: provider adapters + model router          │
+ │ L2 Orchestrator     Agent loop · planner · subagent scheduler (CrewAI)│
+ │                     └─ llm/: provider adapters + model router         │
  ├──────────────┬──────────────────────┬─────────────────────────────────┤
  │ L3 Tool      │ L4 Policy Engine     │ L5 Context Engine               │
  │ Runtime      │ modes · rules · hooks│ token count · compaction ·      │
  │ registry ·   │ · shell-AST analysis │ cache-friendly prompt layout    │
  │ dispatch     │                      │                                 │
  ├──────────────┴──────────┬───────────┴─────────────────────────────────┤
- │ L6 Memory & Index       │ L7 Execution Sandbox                         │
- │ FORGE.md · tree-sitter  │ rootless container · persistent shell ·      │
- │ symbols · embeddings    │ git worktrees · egress allowlist             │
+ │ L6 Memory & Index       │ L7 Execution Sandbox                        │
+ │ FORGE.md · tree-sitter  │ rootless container · persistent shell ·     │
+ │ symbols · embeddings    │ git worktrees · egress allowlist            │
  ├─────────────────────────┴─────────────────────────────────────────────┤
- │ L8 State & Telemetry    checkpoints · session JSONL · OTel · cost meter │
+ │ L8 State & Telemetry  checkpoints · session JSONL · OTel · cost meter │
  └───────────────────────────────────────────────────────────────────────┘
 ```
 
