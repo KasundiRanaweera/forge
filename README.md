@@ -3,7 +3,7 @@
 An autonomous, multi-agent software engineering CLI. Run it inside a repo, give it a goal, and
 it explores, plans, edits, runs commands, verifies its work and reports back with evidence.
 
-**Repository:** https://github.com/KasundiRanaweera/forge (private; access on request)
+**Repository:** https://github.com/KasundiRanaweera/forge 
 
 ```bash
 git clone https://github.com/KasundiRanaweera/forge.git
